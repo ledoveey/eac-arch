@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Minimal smoke tests that need neither root nor bats. They will move to
+# bats once the check suite exists.
+set -euo pipefail
+
+root=$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")
+bin="$root/bin/eac-arch"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+pass=0
+fail=0
+
+expect_rc() {
+    # expect_rc <expected rc> <description> <cmd...>
+    local want=$1 desc=$2 got=0
+    shift 2
+    "$@" >"$tmp/out" 2>&1 || got=$?
+    if [ "$got" -eq "$want" ]; then
+        pass=$((pass + 1))
+    else
+        printf 'FAIL: %s (rc %s, want %s)\n' "$desc" "$got" "$want"
+        sed 's/^/  | /' "$tmp/out"
+        fail=$((fail + 1))
+    fi
+}
+
+expect_rc 0 "--help" "$bin" --help
+expect_rc 0 "--version" "$bin" --version
+expect_rc 2 "no command" "$bin"
+expect_rc 2 "unknown command" "$bin" frobnicate
+expect_rc 2 "unknown option" "$bin" --frob
+expect_rc 3 "check not implemented yet" "$bin" check
+expect_rc 3 "setup not implemented yet" "$bin" --dry-run setup
+
+# Injection seams in lib/common.sh
+mkdir -p "$tmp/fx" "$tmp/root/proc"
+printf 'BootCurrent: 0001\n' > "$tmp/fx/efibootmgr.out"
+printf '1\n' > "$tmp/fx/mokutil_--sb-state.rc"
+printf 'BOOT_IMAGE=/vmlinuz quiet\n' > "$tmp/root/proc/cmdline"
+
+probe() {
+    # shellcheck source=../lib/common.sh
+    . "$root/lib/common.sh"
+    "$@"
+}
+export -f probe
+export root
+
+expect_rc 0 "fixture replay" bash -c '
+    EAC_ARCH_FIXTURES='"$tmp/fx"' probe cmd_output efibootmgr | grep -qx "BootCurrent: 0001"'
+expect_rc 1 "fixture rc" bash -c '
+    EAC_ARCH_FIXTURES='"$tmp/fx"' probe cmd_output mokutil --sb-state'
+expect_rc 127 "missing fixture" bash -c '
+    EAC_ARCH_FIXTURES='"$tmp/fx"' probe cmd_output bootctl status'
+expect_rc 0 "sysroot" bash -c '
+    EAC_ARCH_SYSROOT='"$tmp/root"' probe cat "$(EAC_ARCH_SYSROOT='"$tmp/root"' probe sysfile /proc/cmdline)" | grep -q quiet'
+expect_rc 0 "dry-run run prints, does not execute" bash -c '
+    EAC_ARCH_DRY_RUN=1 probe run touch '"$tmp/should-not-exist"'; test ! -e '"$tmp/should-not-exist"
+
+printf 'smoke: %d passed, %d failed\n' "$pass" "$fail"
+if [ "$fail" -ne 0 ]; then
+    exit 1
+fi
