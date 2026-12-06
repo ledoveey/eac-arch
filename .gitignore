@@ -1,0 +1,52 @@
+# --- Runtime output of eac-arch (never commit: may contain machine data) ---
+*.log
+logs/
+state/
+*.state
+backup/
+backups/
+eac-arch-backup-*/
+
+# --- Secrets, keys, firmware variables, disk images ---
+*.img
+*.img.gpg
+*.auth
+*.key
+*.pem
+*.crt
+*.der
+*.esl
+*.gpg
+*.sig
+*.efi
+*.efivar
+efivars/
+luksDump*
+luks-header*
+
+# --- Downloaded packages (CachyOS scripts are fetched at runtime, never vendored) ---
+*.pkg.tar.*
+*.db
+*.files
+
+# --- Test temp dirs ---
+tests/tmp/
+tests/.tmp/
+tests/**/out/
+.bats-tmp/
+
+# --- Editors and OS junk ---
+*~
+*.swp
+*.swo
+.*.sw?
+\#*\#
+.#*
+.vscode/
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+
+# --- Local agent settings ---
+.claude/settings.local.json
