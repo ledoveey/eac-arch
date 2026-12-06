@@ -48,5 +48,16 @@ tests/**/out/
 .DS_Store
 Thumbs.db
 
-# --- Local agent settings ---
-.claude/settings.local.json
+# --- Local development notes, assistant files and settings (never public) ---
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+NOTES.md
+TODO.local.md
+PLAN.md
+LOG.md
+notes/
+plans/
+dev-logs/
+*.local.md
