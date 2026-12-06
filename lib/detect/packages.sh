@@ -1,0 +1,130 @@
+# shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Detector: pacman configuration, version pins of the EAC packages, AUR
+# packages that also exist in [cachyos], free space on the root fs.
+#
+# linux-cachyos-eac-nvidia-open pins an exact nvidia-utils version and
+# systemd-boot-cachyos-signed an exact systemd version. When Arch is ahead of
+# CachyOS, the only safe action is to wait.
+
+EAC_PACKAGES="linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 linux-cachyos-eac-headers systemd-boot-cachyos-signed cachyos-eac-signing-key cachyos-keyring cachyos-mirrorlist"
+
+_check_pin() {
+    # _check_pin <eac pkg> <dep> <arch repo> <id>
+    local pin repo_ver inst
+    pin=$(syncdb_pin cachyos "$1" "$2" || true)
+    repo_ver=$(syncdb_version "$3" "$2" || true)
+    if [ -z "$pin" ]; then
+        add_finding info packages "$4.unknown" "No $2 pin found for $1"
+        return 0
+    fi
+    if [ -z "$repo_ver" ]; then
+        add_finding info packages "$4.unknown" "$2 not found in [$3]"
+        return 0
+    fi
+    if pin_matches "$pin" "$repo_ver"; then
+        add_finding ok packages "$4.ok" "$1 needs $2=$pin, [$3] has $repo_ver"
+    else
+        add_finding warn packages "$4.mismatch" "$1 needs $2=$pin, but [$3] has $repo_ver" \
+            "CachyOS has not rebuilt yet: wait (usually days). Never force (no -dd, --overwrite, IgnorePkg). setup refuses until it matches."
+    fi
+    inst=$(pkg_version "$2")
+    if [ -n "$inst" ]; then
+        if [ "$(vercmp "$inst" "$repo_ver")" -lt 0 ]; then
+            add_finding info packages "$4.outdated" "Installed $2 $inst is older than [$3] $repo_ver" \
+                "setup updates the whole system in the same transaction (no partial upgrade)."
+        fi
+    fi
+}
+
+detect_packages() {
+    local area=packages conf sections s src foreign overlap name avail p qi repos
+
+    pkgs_load
+
+    if conf=$(sys_cat /etc/pacman.conf); then
+        sections=$(sed -n 's/^[[:space:]]*\[\([^]]*\)\].*/\1/p' <<< "$conf" | grep -v '^options$' || true)
+        for s in $sections; do
+            case "$s" in
+                cachyos)
+                    add_finding warn "$area" pacman.cachyos "[cachyos] is in /etc/pacman.conf" \
+                        "AUR packages that also exist in [cachyos] stop updating. setup keeps [cachyos] in a separate config." ;;
+                cachyos-*|*-v3|*-v4|*znver4*)
+                    add_finding blocker "$area" pacman.cachyos-optimized "CachyOS optimized repository [$s] is enabled" \
+                        "eac-arch is for plain Arch; on a CachyOS-based system use eac-setup from cachyos-settings." ;;
+            esac
+        done
+    fi
+
+    # Version pins and AUR overlap need the sync databases.
+    repos="core extra cachyos"
+    syncdb_load $repos
+    for p in $repos; do
+        src=${SYNCDB_SOURCE[$p]:-}
+        case "$src" in
+            local) add_finding info "$area" "syncdb.$p.local" "[$p]: using the local copy of the database (may be out of date)" ;;
+            '') add_finding info "$area" "syncdb.$p.missing" "[$p]: database not available (offline?); related checks skipped" ;;
+        esac
+    done
+    if syncdb_has_repo cachyos; then
+        if syncdb_has_repo core; then
+            _check_pin systemd-boot-cachyos-signed systemd core pin.systemd
+        fi
+        if [ "${GPU_EAC_MODULE:-}" = linux-cachyos-eac-nvidia-open ]; then
+            if syncdb_has_repo extra; then
+                _check_pin linux-cachyos-eac-nvidia-open nvidia-utils extra pin.nvidia-utils
+            fi
+        fi
+
+        if foreign=$(cmd_output pacman -Qqm 2>/dev/null); then
+            overlap=""
+            while IFS= read -r name; do
+                case " $EAC_PACKAGES " in
+                    *" $name "*) continue ;;
+                esac
+                if [ -n "$name" ]; then
+                    overlap="$overlap $name"
+                fi
+            done < <(comm -12 <(sort -u <<< "$foreign") <(syncdb_names cachyos))
+            if [ -n "$overlap" ]; then
+                add_finding info "$area" aur.overlap "AUR packages that also exist in [cachyos]:$overlap" \
+                    "They keep updating from the AUR because [cachyos] stays out of /etc/pacman.conf."
+            fi
+        fi
+    fi
+
+    if pkg_installed linux-cachyos-eac; then
+        qi=$(cmd_output pacman -Qi linux-cachyos-eac 2>/dev/null || true)
+        # Repo packages are installed with a verified signature; a local
+        # makepkg build (AUR) shows "Validated By : None".
+        if grep -q '^Validated By *: None' <<< "$qi"; then
+            add_finding blocker "$area" eac.from-aur "linux-cachyos-eac was built locally (AUR), not signed by CachyOS" \
+                "Remove it; setup installs the signed build from [cachyos]."
+        fi
+    fi
+    if pkg_installed linux-cachyos-eac-headers; then
+        add_finding warn "$area" eac.headers "linux-cachyos-eac-headers is installed" \
+            "Not needed: DKMS modules cannot load in the EAC boot anyway."
+    fi
+    if [ -f "$(sysfile "$SD_SIGNED")" ]; then
+        if ! pkg_installed systemd-boot-cachyos-signed; then
+            if ! cmd_output pacman -Qqo "$SD_SIGNED" >/dev/null 2>&1; then
+                add_finding warn "$area" sdboot.self-signed "Self-signed $SD_SIGNED not owned by any package" \
+                    "It conflicts with systemd-boot-cachyos-signed; eac-setup deletes it. Your own signing setup for it stops being used."
+            fi
+        fi
+    fi
+
+    avail=$(df_field / 2 || true)
+    if [ -n "$avail" ]; then
+        if [ "$avail" -lt $((1024 * 1024 * 1024)) ]; then
+            add_finding blocker "$area" root.space-low "Root file system: only $((avail / 1048576)) MiB free" \
+                "Free at least 2 GiB before setup."
+        elif [ "$avail" -lt $((2 * 1024 * 1024 * 1024)) ]; then
+            add_finding warn "$area" root.space "Root file system: $((avail / 1048576)) MiB free (2 GiB recommended)"
+        else
+            add_finding ok "$area" root.space "Root file system: $((avail / 1073741824)) GiB free"
+        fi
+    fi
+}
