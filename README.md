@@ -4,9 +4,21 @@ Run games protected by **Easy Anti-Cheat Linux v2** on **plain Arch Linux**, usi
 signed EAC kernel and boot loader that CachyOS publishes, without turning your system
 into CachyOS.
 
-> **Status: experimental, work in progress.** Nothing here is ready for use yet.
-> Only `eac-arch check` is planned to be safe on any machine; `setup`, `update` and
-> `rollback` change your boot chain and Secure Boot keys. Read [Disclaimer](#disclaimer).
+> **Status: experimental, work in progress.** Only `eac-arch check` works so far: it is
+> read-only and safe on any machine. `setup`, `update` and `rollback` are not implemented
+> yet; they will change your boot chain and Secure Boot keys. Read [Disclaimer](#disclaimer).
+
+## Try the check
+
+```sh
+git clone <this repository> && cd eac-arch
+bin/eac-arch check              # read-only; downloads package databases to a temp dir
+bin/eac-arch check --offline    # no network; uses local database copies, if any
+sudo bin/eac-arch check         # optional: also checks what only root can read
+```
+
+Exit code: `0` ready or already set up, `10` ready with changes, `20` unsupported.
+`--porcelain` prints one `level<TAB>area<TAB>id` line per finding for scripts.
 
 ## Why
 
@@ -105,8 +117,14 @@ for the authoritative terms.
 ## Development
 
 ```sh
-make test        # bash -n, shellcheck (if installed), smoke tests
+make test        # lint (bash -n, shellcheck if installed), smoke, unit and scenario tests
+tests/check.sh fresh-grub-nvidia     # one scenario, with the human-readable report
+tests/check.sh --update              # rewrite expected outputs after an intended change
 ```
+
+Scenario tests (`tests/scenarios/*.sh`) build synthetic machines at test time: system
+files go into a fake root (`EAC_ARCH_SYSROOT`), command output into a fixture directory
+(`EAC_ARCH_FIXTURES`), and the porcelain output must match the `.expected` file.
 
 All detection code reads system files through `EAC_ARCH_SYSROOT` and command output
 through `EAC_ARCH_FIXTURES`, so the test suite runs without root against synthetic
