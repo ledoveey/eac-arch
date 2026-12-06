@@ -1,0 +1,128 @@
+# eac-arch
+
+Run games protected by **Easy Anti-Cheat Linux v2** on **plain Arch Linux**, using the
+signed EAC kernel and boot loader that CachyOS publishes, without turning your system
+into CachyOS.
+
+> **Status: experimental, work in progress.** Nothing here is ready for use yet.
+> Only `eac-arch check` is planned to be safe on any machine; `setup`, `update` and
+> `rollback` change your boot chain and Secure Boot keys. Read [Disclaimer](#disclaimer).
+
+## Why
+
+EAC Linux v2 only accepts a boot that it can trust end to end:
+
+- UEFI **Secure Boot** enforced, with a kernel signed by a trusted CA
+- **TPM 2.0** with measured boot
+- `lockdown=integrity`, **signed modules only** (`module.sig_enforce=1`)
+- **IOMMU** on, **kexec** off, the **BPF LSM** enabled
+
+CachyOS ships all of this: `linux-cachyos-eac`, `systemd-boot-cachyos-signed` (both signed
+by the *CachyOS EAC CA*) and the `eac-setup` / `eac-status` scripts. Those scripts assume a
+CachyOS install. Getting the same result on Arch by hand is possible but full of traps:
+the ESP must sit at `/boot`, `[cachyos]` in `pacman.conf` silently stops your AUR packages
+from updating, the NVIDIA DKMS module conflicts with the EAC NVIDIA module, some firmware
+only leaves Setup Mode after a reset, and clearing keys also wipes `dbx`.
+
+`eac-arch` automates that migration, built from a real one done by hand, step by step.
+
+## Goals
+
+In priority order:
+
+1. **Never leave a machine unbootable.** Detect first, refuse unsupported layouts with a
+   clear reason, back up everything, keep a rescue path, provide rollback.
+2. **One pass for the user.** All questions up front, then it runs.
+   Target: **3 reboots and 1 visit to the firmware setup.**
+3. **Minimal footprint on Arch.** No switch to CachyOS `v3`/`v4` repositories, no
+   `cachyos-settings` (it changes sysctl, udev, zram, journald and more), only the EAC
+   packages. Your AUR packages keep updating.
+
+## How it will work
+
+| Step | What happens | Reboot |
+|---|---|---|
+| `eac-arch check` | Read-only report and verdict: *ready*, *ready with changes* (listed), or *unsupported* (why). | – |
+| `eac-arch setup`, phase 1 | Asks every question, then: backups, `[cachyos]` via a separate pacman config, EAC packages, boot loader, EAC boot entry, static verification. Stops before any risky step if a check fails. | → firmware |
+| Firmware (you) | Vendor-specific instructions: clear the Secure Boot keys (Setup Mode) **and** enable Secure Boot in the same visit. | → Linux |
+| Phase 2 (resumes automatically) | Confirms the new boot loader is running, enrolls keys (yours + Microsoft + CachyOS EAC CA), signs your normal kernel/UKI, verifies. | 2 |
+| Normal boot check | Secure Boot enforced, your usual kernel boots. Offers the EAC boot. | 3 |
+| EAC boot | Runs `eac-status` and reports. | – |
+
+Afterwards:
+
+- `eac-arch update` updates Arch **and** the EAC packages in a single pacman transaction.
+  The EAC packages pin exact `nvidia-utils` and `systemd` versions; if Arch is ahead of
+  CachyOS, it tells you to **wait** and changes nothing. It never forces.
+- `eac-arch rollback` undoes the migration phase by phase.
+
+Your normal kernel stays your default boot entry. The EAC kernel is booted on demand, for
+one boot, when you want to play.
+
+## What it changes on your system
+
+- Adds the CachyOS signing key and `[cachyos]` **only in a temporary pacman config** used
+  by `eac-arch update`. `/etc/pacman.conf` gets an `IgnorePkg` line for the EAC packages
+  (they also exist, unsigned, in the AUR) and nothing else.
+- Installs `linux-cachyos-eac`, `systemd-boot-cachyos-signed`, `cachyos-eac-signing-key`,
+  and the matching EAC NVIDIA module if you have an NVIDIA GPU, plus `sbctl`,
+  `sbsigntools` and `tpm2-tools` from Arch.
+- Replaces your boot loader with the CachyOS-signed systemd-boot (ESP mounted at `/boot`).
+- Enrolls your own Secure Boot keys, Microsoft's (required for GPU option ROMs) and the
+  CachyOS EAC CA.
+
+It never signs the EAC kernel or the CachyOS boot loader with your own keys, never installs
+`linux-cachyos-eac-headers`, and never puts a disk-encryption keyfile on the ESP.
+
+## Known limitations (expected)
+
+- **DKMS modules do not load in the EAC boot** (signed modules only, no EAC headers).
+  VirtualBox, out-of-tree Wi-Fi drivers and similar will be unavailable there.
+  Your normal boot is unaffected.
+- **NVIDIA**: `nvidia-open-dkms` has to be replaced by a precompiled module
+  (`nvidia-open` / `nvidia-open-lts`). Pre-Turing cards need the 580xx branch.
+- Supported boot loaders and disk layouts will be listed here once `check` exists and each
+  path has been tested on real hardware.
+
+## Requirements (planned)
+
+UEFI firmware with Secure Boot and TPM 2.0, an up-to-date Arch Linux, enough free space on
+the ESP for a second kernel and initramfs, a USB stick with the Arch ISO for rescue, and
+a backup.
+
+## CachyOS code
+
+`eac-arch` does **not** include CachyOS code. When `eac-setup` / `eac-status` are needed,
+the `cachyos-settings` package is downloaded at runtime, its signature is verified against
+the CachyOS packaging key (`882D CFE4 8E20 51D4 8E25 62AB F3B6 0748 8DB3 5A47`), its
+checksum is checked, and only the two scripts are used, unmodified. The package itself is
+never installed.
+
+Upstream: <https://github.com/CachyOS/CachyOS-Settings>. The package metadata of
+`cachyos-settings` 1:1.4.7-1 declares its license as `GPL-1.0-only`; refer to upstream
+for the authoritative terms.
+
+## Development
+
+```sh
+make test        # bash -n, shellcheck (if installed), smoke tests
+```
+
+All detection code reads system files through `EAC_ARCH_SYSROOT` and command output
+through `EAC_ARCH_FIXTURES`, so the test suite runs without root against synthetic
+fixtures. Fixtures must never contain real identifiers (UUIDs, hostnames, keys, MAC or IP
+addresses, package lists); use obvious placeholders.
+
+## Disclaimer
+
+This project changes your boot chain and your Secure Boot keys. A mistake there can leave
+a machine that does not boot until you fix it from a live USB or reset the firmware.
+It comes with **no warranty** (see the license). Have a backup and a rescue USB.
+
+**Not affiliated** with, endorsed by or supported by Epic Games, Easy Anti-Cheat or
+CachyOS. "Easy Anti-Cheat" is a trademark of its owner. Please do not report problems with
+this tool to CachyOS or Epic.
+
+## License
+
+[GPL-3.0-or-later](LICENSE).
