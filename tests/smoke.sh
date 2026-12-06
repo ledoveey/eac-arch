@@ -32,7 +32,8 @@ expect_rc 0 "--version" "$bin" --version
 expect_rc 2 "no command" "$bin"
 expect_rc 2 "unknown command" "$bin" frobnicate
 expect_rc 2 "unknown option" "$bin" --frob
-expect_rc 3 "check not implemented yet" "$bin" check
+expect_rc 0 "check --help" "$bin" check --help
+expect_rc 2 "check unknown argument" "$bin" check --frob
 expect_rc 3 "setup not implemented yet" "$bin" --dry-run setup
 
 # Injection seams in lib/common.sh

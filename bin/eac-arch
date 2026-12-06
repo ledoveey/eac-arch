@@ -62,7 +62,10 @@ main() {
     case "$cmd" in
         "") usage >&2; exit 2 ;;
         help) usage ;;
-        check) not_implemented check 2 ;;
+        check)
+            # shellcheck source=../lib/check.sh
+            . "$EAC_ARCH_LIB/check.sh"
+            cmd_check "$@" ;;
         setup|update|rollback|status) not_implemented "$cmd" 3 ;;
         *) err "unknown command: $cmd"; usage >&2; exit 2 ;;
     esac
