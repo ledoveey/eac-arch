@@ -137,3 +137,59 @@ have_cmd() {
     fi
     command -v "$1" >/dev/null 2>&1
 }
+
+# --- Privilege and readability -------------------------------------------
+
+# EAC_ARCH_UID: override the effective uid (tests simulate root / non-root).
+is_root() {
+    local uid="${EAC_ARCH_UID:-}"
+    if [ -z "$uid" ]; then
+        uid=$(id -u)
+    fi
+    [ "$uid" -eq 0 ]
+}
+
+sys_readable() {
+    # sys_readable </absolute/path>: readable, honouring the sysroot and the
+    # fixture list $EAC_ARCH_FIXTURES/unreadable (one path prefix per line),
+    # which simulates root-only paths such as an ESP mounted with umask 0077.
+    local p=$1 prefix
+    if [ -n "$EAC_ARCH_FIXTURES" ]; then
+        if [ -e "$EAC_ARCH_FIXTURES/unreadable" ]; then
+            if ! is_root; then
+                while IFS= read -r prefix; do
+                    if [ -z "$prefix" ]; then
+                        continue
+                    fi
+                    case "$p" in
+                        "$prefix"|"$prefix"/*) return 1 ;;
+                    esac
+                done < "$EAC_ARCH_FIXTURES/unreadable"
+            fi
+        fi
+    fi
+    [ -r "$(sysfile "$p")" ]
+}
+
+sys_cat() {
+    # sys_cat </absolute/path>: print a system file, or nothing (rc 1).
+    local f
+    f=$(sysfile "$1")
+    if ! sys_readable "$1"; then
+        return 1
+    fi
+    if [ ! -f "$f" ]; then
+        return 1
+    fi
+    cat -- "$f"
+}
+
+sys_first_line() {
+    # sys_first_line </absolute/path>: first line, trailing spaces removed.
+    local line=""
+    if ! line=$(sys_cat "$1"); then
+        return 1
+    fi
+    line=${line%%$'\n'*}
+    printf '%s' "${line%"${line##*[![:space:]]}"}"
+}
