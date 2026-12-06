@@ -1,0 +1,29 @@
+ok	system	os.arch
+ok	system	arch.x86_64
+blocker	system	virt.vm
+ok	firmware	uefi.ok
+info	firmware	vendor
+info	firmware	quirk.none
+change	firmware	sb.disabled
+blocker	platform	tpm.missing
+change	platform	iommu.off
+info	gpu	gpu.none
+info	crypto	luks.root
+blocker	crypto	luks.keyfile-files
+blocker	crypto	luks.keyfile-cmdline
+root	crypto	luks.tpm-unknown
+blocker	boot	esp.separate-boot
+blocker	boot	loader.shim
+info	boot	initramfs.hooks
+ok	boot	esp.space
+ok	modules	dkms.none
+blocker	packages	pacman.cachyos-optimized
+warn	packages	pacman.cachyos
+info	packages	syncdb.core.missing
+info	packages	syncdb.extra.missing
+info	packages	syncdb.cachyos.missing
+blocker	packages	eac.from-aur
+ok	packages	root.space
+warn	state	state.partial
+verdict	unsupported
+rc	20

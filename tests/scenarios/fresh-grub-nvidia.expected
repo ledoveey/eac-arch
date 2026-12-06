@@ -1,0 +1,32 @@
+ok	system	os.arch
+ok	system	arch.x86_64
+ok	firmware	uefi.ok
+info	firmware	vendor
+info	firmware	quirk.asus
+info	firmware	quirk.asus
+info	firmware	quirk.asus
+info	firmware	quirk.asus
+change	firmware	sb.disabled
+ok	platform	tpm.2
+ok	platform	tpm.sha256
+ok	platform	iommu.on
+ok	gpu	nvidia.turing
+change	gpu	nvidia.dkms
+info	crypto	luks.root
+root	crypto	luks.tpm-unknown
+change	boot	esp.move
+info	boot	esp.kernels-unencrypted
+change	boot	loader.grub
+info	boot	initramfs.hooks
+warn	boot	initramfs.kms-nouveau
+info	boot	initramfs.preset.linux
+ok	boot	esp.space
+warn	modules	dkms.vboxhost
+ok	packages	pin.systemd.ok
+info	packages	pin.systemd.outdated
+ok	packages	pin.nvidia-utils.ok
+info	packages	pin.nvidia-utils.outdated
+info	packages	aur.overlap
+ok	packages	root.space
+verdict	changes
+rc	10

@@ -1,0 +1,181 @@
+# shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Helpers to build synthetic test machines. A scenario script calls these to
+# fill $FX_ROOT (system files, used as EAC_ARCH_SYSROOT) and $FX_CMD (command
+# output, used as EAC_ARCH_FIXTURES). All data must be obviously fake:
+# zero UUIDs, example vendors, made-up package lists.
+
+FX_GLOBAL=8be4df61-93ca-11d2-aa0d-00e098032b8c
+FX_SECURITY=d719b2cb-3d3a-4596-a3bc-dad00e67656f
+FX_LOADER=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+FX_ZERO_UUID=00000000-0000-0000-0000-000000000000
+
+fx_init() {
+    # fx_init <dir>
+    FX_DIR=$1
+    FX_ROOT=$1/root
+    FX_CMD=$1/cmd
+    mkdir -p "$FX_ROOT" "$FX_CMD"
+    FX_UID=1000
+}
+
+fx_file() {
+    # fx_file </path> [content]: content from the argument or stdin.
+    local f="$FX_ROOT$1"
+    mkdir -p "$(dirname "$f")"
+    if [ $# -ge 2 ]; then
+        printf '%s\n' "$2" > "$f"
+    else
+        cat > "$f"
+    fi
+}
+
+fx_sparse() {
+    # fx_sparse </path> <size, e.g. 120M>: a sparse file of that size.
+    local f="$FX_ROOT$1"
+    mkdir -p "$(dirname "$f")"
+    truncate -s "$2" "$f"
+}
+
+fx_dir() {
+    mkdir -p "$FX_ROOT$1"
+}
+
+_fx_efivar_file() {
+    printf '%s/sys/firmware/efi/efivars/%s-%s' "$FX_ROOT" "$1" "$2"
+}
+
+fx_efivar_u8() {
+    # fx_efivar_u8 <name> <guid> <0-255>
+    local f
+    f=$(_fx_efivar_file "$1" "$2")
+    mkdir -p "$(dirname "$f")"
+    # shellcheck disable=SC2059
+    printf "\\006\\000\\000\\000\\$(printf '%03o' "$3")" > "$f"
+}
+
+fx_efivar_blob() {
+    # fx_efivar_blob <name> <guid> <ascii text>: stands in for a signature
+    # list; check only looks for certificate subject names in it.
+    local f
+    f=$(_fx_efivar_file "$1" "$2")
+    mkdir -p "$(dirname "$f")"
+    { printf '\047\000\000\000'; printf '%s' "$3"; } > "$f"
+}
+
+fx_efivar_utf16() {
+    # fx_efivar_utf16 <name> <guid> <ascii string>
+    local f
+    f=$(_fx_efivar_file "$1" "$2")
+    mkdir -p "$(dirname "$f")"
+    { printf '\006\000\000\000'; printf '%s' "$3" | iconv -f ASCII -t UTF-16LE; printf '\000\000'; } > "$f"
+}
+
+fx_cmd() {
+    # fx_cmd <rc> <cmd> [args...] < output: command output from stdin.
+    local rc=$1 base
+    shift
+    base="$FX_CMD/$(_fixture_name "$@")"
+    cat > "$base.out"
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$rc" > "$base.rc"
+    fi
+}
+
+fx_missing_cmd() {
+    printf '%s\n' "$1" >> "$FX_CMD/missing-commands"
+}
+
+fx_unreadable() {
+    # fx_unreadable </path>: root-only for a non-root run.
+    printf '%s\n' "$1" >> "$FX_CMD/unreadable"
+}
+
+fx_pci() {
+    # fx_pci <slot> <class> <vendor> <device>
+    local d="$FX_ROOT/sys/bus/pci/devices/$1"
+    mkdir -p "$d"
+    printf '%s\n' "$2" > "$d/class"
+    printf '%s\n' "$3" > "$d/vendor"
+    printf '%s\n' "$4" > "$d/device"
+}
+
+fx_syncdb() {
+    # fx_syncdb <repo> <name> <version> [depends...]
+    local repo=$1 name=$2 ver=$3 d
+    shift 3
+    d="$FX_CMD/syncdb/$repo/$name-$ver"
+    mkdir -p "$d"
+    {
+        printf '%%NAME%%\n%s\n\n%%VERSION%%\n%s\n\n' "$name" "$ver"
+        if [ $# -gt 0 ]; then
+            printf '%%DEPENDS%%\n'
+            printf '%s\n' "$@"
+            printf '\n'
+        fi
+    } > "$d/desc"
+}
+
+# --- Common building blocks ---------------------------------------------
+
+fx_arch_os() {
+    fx_file /etc/os-release 'NAME="Arch Linux"
+ID=arch'
+    printf 'x86_64\n' | fx_cmd 0 uname -m
+    printf 'none\n' | fx_cmd 1 systemd-detect-virt
+}
+
+fx_uefi() {
+    fx_file /sys/firmware/efi/fw_platform_size 64
+}
+
+fx_dmi() {
+    # fx_dmi <board vendor> <chassis type> [bios vendor]
+    fx_file /sys/class/dmi/id/board_vendor "$1"
+    fx_file /sys/class/dmi/id/sys_vendor "$1"
+    fx_file /sys/class/dmi/id/board_name "EXAMPLE-BOARD"
+    fx_file /sys/class/dmi/id/bios_vendor "${3:-Example Firmware Inc.}"
+    fx_file /sys/class/dmi/id/chassis_type "$2"
+}
+
+fx_tpm2() {
+    # fx_tpm2 [sha256=yes]
+    fx_file /sys/class/tpm/tpm0/tpm_version_major 2
+    if [ "${1:-yes}" = yes ]; then
+        fx_file /sys/class/tpm/tpm0/pcr-sha256/0 "0000"
+    fi
+}
+
+fx_cpu() {
+    fx_file /proc/cpuinfo "vendor_id	: $1"
+}
+
+fx_iommu() {
+    # fx_iommu <groups> [type]
+    local i
+    for i in $(seq 0 $(($1 - 1))); do
+        fx_file "/sys/kernel/iommu_groups/$i/type" "${2:-DMA}"
+    done
+}
+
+fx_pacman_conf() {
+    # fx_pacman_conf [extra section...]
+    {
+        printf '[options]\nArchitecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n'
+        printf '[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n'
+        for s in "$@"; do
+            printf '\n[%s]\nInclude = /etc/pacman.d/cachyos-mirrorlist\n' "$s"
+        done
+    } | fx_file /etc/pacman.conf
+}
+
+fx_cachyos_repo() {
+    # fx_cachyos_repo <nvidia-utils pin> <systemd pin>
+    fx_syncdb cachyos linux-cachyos-eac 7.3.7-3
+    fx_syncdb cachyos linux-cachyos-eac-nvidia-open 7.3.7-3 "linux-cachyos-eac=7.3.7-3" "nvidia-utils=$1"
+    fx_syncdb cachyos systemd-boot-cachyos-signed 262.2_1-1 "systemd=$2"
+    fx_syncdb cachyos cachyos-eac-signing-key 1-2
+    fx_syncdb cachyos yay 13.1.0-1
+    fx_syncdb cachyos paru 2.1.0-1
+}

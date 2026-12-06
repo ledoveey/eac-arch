@@ -1,0 +1,27 @@
+ok	system	os.arch
+ok	system	arch.x86_64
+ok	firmware	uefi.ok
+info	firmware	vendor
+info	firmware	quirk.none
+change	firmware	sb.setup-mode
+ok	platform	tpm.2
+change	platform	tpm.no-sha256
+info	platform	iommu.off-intel
+info	gpu	gpu.intel
+warn	gpu	gpu.hybrid
+ok	gpu	nvidia.turing
+ok	gpu	nvidia.precompiled
+info	crypto	luks.none
+ok	boot	esp.boot
+ok	boot	loader.systemd-boot
+root	boot	loader.fallback-entry
+info	boot	initramfs.hooks
+info	boot	initramfs.preset.linux
+root	boot	esp.space-estimate
+ok	boot	esp.space
+ok	modules	dkms.none
+ok	packages	pin.systemd.ok
+warn	packages	pin.nvidia-utils.mismatch
+ok	packages	root.space
+verdict	changes
+rc	10

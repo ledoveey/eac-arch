@@ -1,0 +1,29 @@
+ok	system	os.arch
+ok	system	arch.x86_64
+ok	firmware	uefi.ok
+info	firmware	vendor
+info	firmware	quirk.gigabyte
+ok	firmware	sb.enforced
+ok	firmware	db.eac-ca
+warn	firmware	dbx.empty
+ok	platform	tpm.2
+ok	platform	tpm.sha256
+ok	platform	iommu.on
+ok	gpu	nvidia.turing
+ok	gpu	nvidia.precompiled
+info	crypto	luks.root
+ok	crypto	luks.no-tpm
+ok	boot	esp.boot
+ok	boot	loader.systemd-boot
+ok	boot	loader.cachyos-signed
+info	boot	initramfs.hooks
+info	boot	initramfs.preset.linux-lts
+ok	boot	esp.space
+warn	modules	dkms.vboxhost
+ok	packages	pin.systemd.ok
+ok	packages	pin.nvidia-utils.ok
+info	packages	aur.overlap
+ok	packages	root.space
+ok	state	state.set-up
+verdict	set-up
+rc	0

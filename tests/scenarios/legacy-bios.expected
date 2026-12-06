@@ -1,0 +1,5 @@
+ok	system	os.arch
+ok	system	arch.x86_64
+blocker	firmware	uefi.missing
+verdict	unsupported
+rc	20
