@@ -7,23 +7,15 @@
 # modules CachyOS ships a signed EAC build, which eac-setup installs.
 
 detect_modules() {
-    local area=modules out line mod seen=" " any=0
+    # Reads the DKMS tree (/var/lib/dkms/<module>/<version>/...) instead of
+    # running `dkms status`, which creates temp files and sources dkms.conf.
+    local area=modules d mod any=0
 
-    if ! have_cmd dkms; then
-        add_finding ok "$area" dkms.none "No DKMS"
-        return 0
-    fi
-    out=$(cmd_output dkms status 2>/dev/null || true)
-    while IFS= read -r line; do
-        if [ -z "$line" ]; then
+    for d in "$(sysfile /var/lib/dkms)"/*/; do
+        if [ ! -d "$d" ]; then
             continue
         fi
-        mod=${line%%/*}
-        mod=${mod%%,*}
-        case "$seen" in
-            *" $mod "*) continue ;;
-        esac
-        seen="$seen$mod "
+        mod=$(basename "$d")
         any=1
         case "$mod" in
             nvidia*) ;;
@@ -37,7 +29,7 @@ detect_modules() {
                 add_finding warn "$area" "dkms.$mod" "DKMS module '$mod' will not load in the EAC boot" \
                     "Signed modules only and no EAC headers. Your normal boot is unaffected. If it drives your network or disk, the EAC boot will lack it." ;;
         esac
-    done <<< "$out"
+    done
     if [ "$any" -eq 0 ]; then
         add_finding ok "$area" dkms.none "No DKMS modules"
     fi

@@ -54,10 +54,8 @@ virtualbox-host-dkms 7.2.22-1
 yay 13.1.0-1
 OUT
     printf 'paru\nyay\n' | fx_cmd 0 pacman -Qqm
-    fx_cmd 0 dkms status <<'OUT'
-nvidia/620.80.01, 6.18.1-arch1-1, x86_64: installed
-vboxhost/7.2.22_OSE, 6.18.1-arch1-1, x86_64: installed
-OUT
+    fx_dir /var/lib/dkms/nvidia/620.80.01/6.18.1-arch1-1/x86_64
+    fx_dir /var/lib/dkms/vboxhost/7.2.22_OSE/6.18.1-arch1-1/x86_64
     fx_syncdb core systemd 262.2-1
     fx_syncdb extra nvidia-utils 620.85.02-1
     fx_cachyos_repo 620.85.02 262.2-1

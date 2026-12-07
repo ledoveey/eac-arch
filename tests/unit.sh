@@ -16,6 +16,8 @@ EAC_ARCH_LIB="$root/lib"
 . "$root/lib/quirks.sh"
 # shellcheck source=../lib/detect/gpu.sh
 . "$root/lib/detect/gpu.sh"
+# shellcheck source=../lib/detect/boot.sh
+. "$root/lib/detect/boot.sh"
 
 pass=0
 fail=0
@@ -65,6 +67,19 @@ eq "GTX 1650 (TU117)" turing+ "$(nvidia_generation 0x1f82)"
 eq "GTX 1080 (GP104)" maxwell-volta "$(nvidia_generation 0x1b80)"
 eq "GTX 970 (GM204)" maxwell-volta "$(nvidia_generation 0x13c2)"
 eq "GTX 780 (GK110)" old "$(nvidia_generation 0x1004)"
+
+# config parsers (text only, never sourced)
+cfg=$(mktemp)
+trap 'rm -f "$cfg"' EXIT
+printf '%s\n' '# HOOKS=(commented)' 'MODULES=(nvidia nvidia_drm)' 'FILES=()' \
+    'HOOKS=(base udev  # inline comment' '  autodetect "kms"' '  block)' \
+    'default_uki="/boot/EFI/Linux/x.efi"  # comment' '#default_image="/boot/old.img"' \
+    'touch /should-never-run' > "$cfg"
+eq "multi-line array with comments and quotes" "base udev autodetect kms block" "$(conf_array "$cfg" HOOKS)"
+eq "empty array" "" "$(conf_array "$cfg" FILES)"
+f "unassigned array" conf_array "$cfg" NOPE
+eq "scalar with quotes and comment" "/boot/EFI/Linux/x.efi" "$(conf_scalar "$cfg" default_uki)"
+f "commented-out scalar" conf_scalar "$cfg" default_image
 
 # fixture names
 eq "fixture name" "df_-l_-B1_--output=target,avail,size" "$(_fixture_name df -l -B1 --output=target,avail,size)"

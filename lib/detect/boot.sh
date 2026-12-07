@@ -46,30 +46,65 @@ file_size() {
     fi
 }
 
+conf_array() {
+    # conf_array <file> <NAME>: words of the last NAME=( ... ) in a bash-style
+    # config, without executing it. Handles arrays over several lines, quotes
+    # and comments. Prints nothing (rc 1) when NAME is not assigned.
+    awk -v name="$2" '
+        { sub(/(^|[[:space:]])#.*/, "") }
+        !open && $0 ~ "^[[:space:]]*" name "=\\(" {
+            sub("^[[:space:]]*" name "=\\(", ""); open = 1; buf = ""; found = 1
+        }
+        open {
+            i = index($0, ")")
+            if (i) { buf = buf " " substr($0, 1, i - 1); open = 0; last = buf }
+            else { buf = buf " " $0 }
+        }
+        END { if (!found) exit 1; gsub(/["\047]/, "", last); gsub(/[[:space:]]+/, " ", last)
+              sub(/^ /, "", last); sub(/ $/, "", last); print last }
+    ' "$1"
+}
+
+conf_scalar() {
+    # conf_scalar <file> <name>: value of the last name=value line, quotes
+    # removed, without executing the file. Rc 1 when not assigned.
+    local v
+    v=$(sed -n "s/^[[:space:]]*$2=//p" "$1" | tail -n1)
+    if [ -z "$v" ]; then
+        if ! grep -q "^[[:space:]]*$2=" "$1"; then
+            return 1
+        fi
+    fi
+    v=${v%%[[:space:]]#*}
+    v=${v%"${v##*[![:space:]]}"}
+    v=${v#[\"\']}
+    v=${v%[\"\']}
+    printf '%s' "$v"
+}
+
 mkinitcpio_vars() {
-    # Prints "HOOKS ...", "FILES ...", "MODULES ..." after reading
-    # /etc/mkinitcpio.conf and its drop-ins, the way mkinitcpio does.
-    local conf dropins
+    # Prints "HOOKS ...", "FILES ...", "MODULES ..." from /etc/mkinitcpio.conf
+    # and its drop-ins (later files win, like mkinitcpio). The files are
+    # parsed as text, never sourced: check must not execute anything.
+    local conf f var val
+    local -A got=([HOOKS]="" [FILES]="" [MODULES]="")
     conf=$(sysfile /etc/mkinitcpio.conf)
-    dropins=$(sysfile /etc/mkinitcpio.conf.d)
     if [ ! -r "$conf" ]; then
         return 1
     fi
-    (
-        set +eu
-        HOOKS=() FILES=() MODULES=()
-        # shellcheck disable=SC1090
-        . "$conf" >/dev/null 2>&1
-        for d in "$dropins"/*.conf; do
-            if [ -f "$d" ]; then
-                # shellcheck disable=SC1090
-                . "$d" >/dev/null 2>&1
+    for f in "$conf" "$(sysfile /etc/mkinitcpio.conf.d)"/*.conf; do
+        if [ ! -f "$f" ]; then
+            continue
+        fi
+        for var in HOOKS FILES MODULES; do
+            if val=$(conf_array "$f" "$var"); then
+                got[$var]=$val
             fi
         done
-        printf 'HOOKS %s\n' "${HOOKS[*]}"
-        printf 'FILES %s\n' "${FILES[*]}"
-        printf 'MODULES %s\n' "${MODULES[*]}"
-    )
+    done
+    printf 'HOOKS %s\n' "${got[HOOKS]}"
+    printf 'FILES %s\n' "${got[FILES]}"
+    printf 'MODULES %s\n' "${got[MODULES]}"
 }
 
 _identify_loader_file() {
@@ -125,7 +160,7 @@ detect_boot_loader() {
 }
 
 detect_boot() {
-    local area=boot bootpath="" bootfs avail size need img s f vars hooks preset out p
+    local area=boot bootpath="" bootfs avail size need img s f vars hooks preset p
     local name uki image n fb grubcfg shown
 
     mount_load
@@ -257,14 +292,8 @@ detect_boot() {
             continue
         fi
         name=$(basename "$preset" .preset)
-        out=$(
-            set +eu
-            # shellcheck disable=SC1090
-            . "$preset" >/dev/null 2>&1
-            printf '%s\n%s\n' "${default_uki:-}" "${default_image:-}"
-        )
-        uki=$(sed -n 1p <<< "$out")
-        image=$(sed -n 2p <<< "$out")
+        uki=$(conf_scalar "$preset" default_uki || true)
+        image=$(conf_scalar "$preset" default_image || true)
         if [ -n "$uki" ]; then
             add_finding info "$area" "initramfs.preset.$name" "$name: unified kernel image $uki"
         elif [ -n "$image" ]; then

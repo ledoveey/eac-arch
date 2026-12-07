@@ -59,7 +59,7 @@ _syncdb_extract() {
     # _syncdb_extract <repo> <db file>
     local dir="$SYNCDB_TMP/$1"
     mkdir -p -- "$dir"
-    if ! bsdtar -xf "$2" -C "$dir" 2>/dev/null; then
+    if ! bsdtar --no-same-owner --no-same-permissions -xf "$2" -C "$dir" 2>/dev/null; then
         return 1
     fi
     SYNCDB_DIR[$1]=$dir
@@ -81,7 +81,7 @@ syncdb_load() {
         fi
         if [ "$SYNCDB_OFFLINE" -eq 0 ]; then
             file="$SYNCDB_TMP/$repo.db"
-            if curl -fsSL --connect-timeout 10 --max-time 120 -o "$file" "$(_syncdb_url "$repo")" 2>/dev/null; then
+            if curl -fsSL --proto =https --connect-timeout 10 --max-time 120 -o "$file" "$(_syncdb_url "$repo")" 2>/dev/null; then
                 if _syncdb_extract "$repo" "$file"; then
                     SYNCDB_SOURCE[$repo]=online
                     continue

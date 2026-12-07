@@ -45,7 +45,6 @@ nvidia-utils 620.90.01-1
 systemd 262.2-1
 OUT
     printf '' | fx_cmd 0 pacman -Qqm
-    fx_missing_cmd dkms
     fx_syncdb core systemd 262.2-1
     fx_syncdb extra nvidia-utils 620.90.01-1
     fx_cachyos_repo 620.85.02 262.2-1

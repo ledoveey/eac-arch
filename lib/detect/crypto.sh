@@ -109,11 +109,13 @@ detect_crypto() {
         fi
     fi
 
+    # cryptsetup luksDump only reads the header; systemd-cryptenroll stores
+    # TPM2 enrollments as "systemd-tpm2" tokens. Only matched, never printed.
     if is_root; then
-        if have_cmd systemd-cryptenroll; then
+        if have_cmd cryptsetup; then
             for dev in "${luks[@]}"; do
-                enrolled=$(cmd_output systemd-cryptenroll "$dev" 2>/dev/null || true)
-                if grep -qw tpm2 <<< "$enrolled"; then
+                enrolled=$(cmd_output cryptsetup luksDump "$dev" 2>/dev/null || true)
+                if grep -q 'systemd-tpm2' <<< "$enrolled"; then
                     tpm=1
                 fi
             done

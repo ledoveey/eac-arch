@@ -38,5 +38,4 @@ systemd 262.2-1
 OUT
     printf 'linux-cachyos-eac\n' | fx_cmd 0 pacman -Qqm
     printf 'Name            : linux-cachyos-eac\nPackager        : Unknown Packager\nValidated By    : None\n' | fx_cmd 0 pacman -Qi linux-cachyos-eac
-    fx_missing_cmd dkms
 }

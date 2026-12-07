@@ -39,7 +39,7 @@ NAME="/dev/nvme0n1p1" TYPE="part" FSTYPE="vfat" MOUNTPOINTS="/boot"
 NAME="/dev/nvme0n1p2" TYPE="part" FSTYPE="crypto_LUKS" MOUNTPOINTS=""
 NAME="/dev/mapper/root" TYPE="crypt" FSTYPE="ext4" MOUNTPOINTS="/"
 OUT
-    printf 'SLOT TYPE\n   0 password\n' | fx_cmd 0 systemd-cryptenroll /dev/nvme0n1p2
+    printf 'LUKS header information\nVersion:       \t2\n\nKeyslots:\n  0: luks2\nTokens:\nDigests:\n' | fx_cmd 0 cryptsetup luksDump /dev/nvme0n1p2
     fx_cmd 0 pacman -Q <<'OUT'
 cachyos-eac-signing-key 1-2
 dkms 3.4.5-1
@@ -56,7 +56,8 @@ yay 13.1.0-1
 OUT
     printf 'cachyos-eac-signing-key\nlinux-cachyos-eac\nlinux-cachyos-eac-nvidia-open\nsystemd-boot-cachyos-signed\nyay\n' | fx_cmd 0 pacman -Qqm
     printf 'Name            : linux-cachyos-eac\nPackager        : Unknown Packager\nValidated By    : Signature\n' | fx_cmd 0 pacman -Qi linux-cachyos-eac
-    printf 'vboxhost/7.2.22_OSE, 6.18.66-1-lts, x86_64: installed\n' | fx_cmd 0 dkms status
+    fx_dir /var/lib/dkms/vboxhost/7.2.22_OSE/6.18.66-1-lts/x86_64
+    fx_file /var/lib/dkms/mok.pub "placeholder, not a directory"
     fx_syncdb core systemd 262.2-1
     fx_syncdb extra nvidia-utils 620.85.02-1
     fx_cachyos_repo 620.85.02 262.2-1
