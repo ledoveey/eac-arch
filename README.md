@@ -12,7 +12,7 @@ into CachyOS.
 ## Try the check
 
 ```sh
-git clone <this repository> && cd eac-arch
+git clone https://github.com/ledoveey/eac-arch.git && cd eac-arch
 bin/eac-arch check              # read-only; downloads package databases to a temp dir
 bin/eac-arch check --offline    # no network; uses local database copies, if any
 sudo bin/eac-arch check         # optional: also reads what only root can; never downloads as root
