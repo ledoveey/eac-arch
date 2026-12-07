@@ -311,6 +311,19 @@ detect_boot() {
         add_finding warn "$area" esp.space-unknown "Could not read free space on the ESP"
         return 0
     fi
+    # Once the EAC kernel is installed, its kernel and initramfs are on the
+    # ESP already and counted as used; only a reserve for updates is needed,
+    # and too little of it is a warning, not a reason to refuse setup.
+    if pkg_installed linux-cachyos-eac; then
+        need=$((32 * 1024 * 1024))
+        if [ "$avail" -ge "$need" ]; then
+            add_finding ok "$area" esp.space "ESP: $((avail / 1048576)) MiB free of $((size / 1048576)) MiB (EAC kernel installed)"
+        else
+            add_finding warn "$area" esp.space-tight "ESP: only $((avail / 1048576)) MiB free with the EAC kernel installed" \
+                "Kernel updates may fail to write their images. Drop fallback images, or the kms hook with the NVIDIA driver."
+        fi
+        return 0
+    fi
     # The EAC initramfs uses the same hooks, so it is about as large as the
     # biggest current initramfs or UKI. Plus the EAC kernel and a reserve.
     img=0
