@@ -165,9 +165,10 @@ check_true "grub: firmware steps for ASUS" grep -q 'Clear Secure Boot Keys' "$r/
 check_true "grub: no Secure Boot key command" test -z "$(grep -E 'sbctl (create|enroll)' "$d/commands" || true)"
 show_log_on_fail "$before" "$d"
 
-# Running again: phase 2 is not implemented.
-rc=$(run_setup "$d" setup)
-check_eq "grub: second run says phase 2 is not implemented" 3 "$rc"
+# Running again goes to phase 2, which waits: this boot still used GRUB.
+rc=$(run_setup "$d" enroll)
+check_eq "grub: phase 2 waits for a systemd-boot boot" 6 "$rc"
+check_true "grub: phase 2 says why" grep -q 'did not use systemd-boot' "$d/log"
 
 # --- 2. Dry run changes nothing -------------------------------------------
 d="$tmp/dry"
@@ -260,7 +261,120 @@ check_true "migrated: says so" grep -q 'already set up' "$d/log"
 snapshot "$d" > "$tmp/migrated.after"
 check_true "migrated: fake root unchanged" cmp -s "$tmp/migrated.before" "$tmp/migrated.after"
 
-# --- 9. Commands are never run with a sysroot and no command log ----------
+# --- 10. Phase 2 and finish on the systemd-boot laptop --------------------
+# Commands only go to the log, so the firmware variables an enrollment would
+# write are faked afterwards where a step needs them.
+UKI=/boot/EFI/Linux/arch-linux.efi
+DBCERT=/var/lib/sbctl/keys/db/db.pem
+phase2_extras() {
+    laptop_pins_match
+    fx_sparse "$UKI" 90M
+    printf 'Signature verification OK\n' | fx_cmd 0 sbverify --cert "$DBCERT" "$UKI"
+}
+enrolled_db() {
+    # enrolled_db <dir>: what sbctl enroll-keys would leave in db and PK.
+    local FX_ROOT=$1/root
+    fx_efivar_blob db "$FX_SECURITY" "Database Key / Microsoft UEFI CA 2023 / CachyOS EAC CA"
+    fx_efivar_blob PK "$FX_GLOBAL" "Platform Key"
+}
+d="$tmp/p2"
+before=$fail
+build "$d" laptop-sdboot-hybrid phase2_extras
+rc=$(run_setup "$d" setup)
+check_eq "p2: phase 1 rc" 0 "$rc"
+: > "$d/commands"
+snapshot "$d" > "$tmp/p2.before"
+rc=$(run_setup "$d" "" --dry-run)
+check_eq "p2: dry-run rc" 0 "$rc"
+snapshot "$d" > "$tmp/p2.after"
+check_true "p2: dry-run changes nothing" cmp -s "$tmp/p2.before" "$tmp/p2.after"
+check_true "p2: dry-run runs nothing" test ! -s "$d/commands"
+check_true "p2: dry-run shows the enrollment" grep -q '\[dry-run\] sbctl enroll-keys --microsoft --custom$' "$d/log"
+rc=$(run_setup "$d" no)
+check_eq "p2: declined rc" 4 "$rc"
+check_true "p2: declined runs nothing" test ! -s "$d/commands"
+enrolled_db "$d"
+rc=$(run_setup "$d" enroll)
+check_eq "p2: rc" 0 "$rc"
+check_eq "p2: commands" "sbctl create-keys
+sbctl enroll-keys --microsoft --custom
+sbctl sign -s $UKI" "$(cat "$d/commands")"
+check_true "p2: EAC kernel never signed with own keys" test -z "$(grep -E 'sign.*(cachyos-eac|systemd-boot)' "$d/commands" || true)"
+check_true "p2: journal has the sign undo" grep -qP "\trun\tsbctl\\\\ remove-file\\\\ ${UKI//\//\\/}\tsbctl\tsign\t-s\t" "$d/root/var/lib/eac-arch/journal"
+check_eq "p2: state" "phase=2-done" "$(cat "$d/root/var/lib/eac-arch/state")"
+show_log_on_fail "$before" "$d"
+
+# Finish, before Secure Boot is enabled: waits.
+rc=$(run_setup "$d" "")
+check_eq "finish: waits while Secure Boot is off" 6 "$rc"
+check_true "finish: says so" grep -q 'Secure Boot is not enabled' "$d/log"
+# After the reboot with Secure Boot enforced.
+(
+    FX_ROOT=$d/root
+    fx_efivar_u8 SecureBoot "$FX_GLOBAL" 1
+    fx_efivar_u8 SetupMode "$FX_GLOBAL" 0
+)
+before=$fail
+rc=$(run_setup "$d" "")
+check_eq "finish: rc" 0 "$rc"
+check_eq "finish: state" "phase=complete" "$(cat "$d/root/var/lib/eac-arch/state")"
+check_true "finish: shows how to boot EAC" grep -q 'boot-loader-entry=cachyos-eac.conf' "$d/log"
+check_true "finish: dbx warning" grep -q 'fwupdmgr' "$d/log"
+show_log_on_fail "$before" "$d"
+rc=$(run_setup "$d" "")
+check_eq "complete: rc" 0 "$rc"
+check_true "complete: says so" grep -q 'Setup is complete' "$d/log"
+
+# --- 11. Phase 2 variants ---------------------------------------------------
+phase1_done() {
+    phase2_extras
+    fx_file /var/lib/eac-arch/state "phase=1-done"
+    fx_file /boot/EFI/systemd/systemd-bootx64.efi "placeholder systemd-boot signed by the CachyOS EAC CA"
+}
+# Not in Setup Mode and no sbctl keys: waits for the firmware visit.
+not_cleared() {
+    phase1_done
+    fx_efivar_u8 SetupMode "$FX_GLOBAL" 0
+}
+d="$tmp/p2-not-cleared"
+build "$d" laptop-sdboot-hybrid not_cleared
+rc=$(run_setup "$d" enroll)
+check_eq "p2 not cleared: rc" 6 "$rc"
+check_true "p2 not cleared: shows the firmware steps" grep -q 'Find the Secure Boot key management' "$d/log"
+check_true "p2 not cleared: runs nothing" test ! -e "$d/commands"
+# Not in Setup Mode, sbctl keys present: append the CachyOS CA only.
+append_mode() {
+    not_cleared
+    fx_file /var/lib/sbctl/keys/KEK/KEK.key "placeholder"
+    fx_file /var/lib/sbctl/keys/db/db.key "placeholder"
+    fx_efivar_blob db "$FX_SECURITY" "Database Key / CachyOS EAC CA"
+}
+d="$tmp/p2-append"
+build "$d" laptop-sdboot-hybrid append_mode
+rc=$(run_setup "$d" enroll)
+check_eq "p2 append: rc" 0 "$rc"
+check_eq "p2 append: commands" "sbctl enroll-keys --append --partial db --custom --ignore-immutable
+sbctl sign -s $UKI" "$(cat "$d/commands" 2>/dev/null)"
+# Firmware default keys, generic vendor: --firmware-builtin.
+builtin_keys() {
+    phase1_done
+    fx_efivar_blob dbDefault "$FX_GLOBAL" "Microsoft Corporation UEFI CA 2011"
+}
+d="$tmp/p2-builtin"
+build "$d" laptop-sdboot-hybrid builtin_keys
+enrolled_db "$d"
+rc=$(run_setup "$d" enroll)
+check_eq "p2 builtin: rc" 0 "$rc"
+check_true "p2 builtin: --firmware-builtin" grep -qx 'sbctl enroll-keys --microsoft --custom --firmware-builtin' "$d/commands"
+# Enrollment did not put the CachyOS CA into db: verification fails.
+d="$tmp/p2-no-ca"
+build "$d" laptop-sdboot-hybrid phase1_done
+rc=$(run_setup "$d" enroll)
+check_eq "p2 no CA: rc" 5 "$rc"
+check_true "p2 no CA: says so" grep -q 'CachyOS EAC CA is not in db' "$d/log"
+check_eq "p2 no CA: state" "phase=2-running" "$(cat "$d/root/var/lib/eac-arch/state")"
+
+# --- 12. Commands are never run with a sysroot and no command log ----------
 d="$tmp/guard"
 build "$d" fresh-grub-nvidia fresh_grub_root
 rc=0
