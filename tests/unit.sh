@@ -119,6 +119,8 @@ eq "ASUS quirk file" asus.conf "$(basename "$QUIRK_FILE")"
 eq "ASUS: no firmware-builtin" no "$(quirk_get enroll_firmware_builtin)"
 t "Gigabyte" quirks_find "Gigabyte Technology Co., Ltd."
 t "MSI" quirks_find "Micro-Star International Co., Ltd."
+t "Lenovo" quirks_find "LENOVO"
+eq "Lenovo: firmware steps" 2 "$(quirk_get firmware | wc -l)"
 f "unknown vendor" quirks_find "Example Computers Inc."
 f "empty vendor" quirks_find ""
 

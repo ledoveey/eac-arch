@@ -805,6 +805,88 @@ EAC_ARCH_SYSROOT="$d/root" EAC_ARCH_FIXTURES="$d/cmd" EAC_ARCH_UID=0 NO_COLOR=1 
 check_true "space full: warning" grep -qP '^warn\tboot\tesp.space-tight$' "$d/log"
 check_true "space full: not unsupported" test -z "$(grep -P '^verdict\tunsupported$' "$d/log" || true)"
 
+# --- 20. Play ----------------------------------------------------------------------
+run_play() {
+    # run_play <dir> <stdin text> [args...]
+    local dir=$1 input=$2 rc=0
+    shift 2
+    printf '%s\n' "$input" | EAC_ARCH_SYSROOT="$dir/root" EAC_ARCH_FIXTURES="$dir/cmd" \
+        EAC_ARCH_UID=1000 EAC_ARCH_CMD_LOG="$dir/commands" NO_COLOR=1 \
+        "$bin" "$@" > "$dir/log" 2>&1 || rc=$?
+    printf '%s' "$rc"
+}
+ready_to_play() {
+    phase2_extras
+    fx_file /var/lib/eac-arch/state "phase=complete"
+    fx_efivar_u8 SecureBoot "$FX_GLOBAL" 1
+    fx_efivar_u8 SetupMode "$FX_GLOBAL" 0
+    printf 'arch-linux.efi\ncachyos-eac.conf\nauto-reboot-to-firmware-setup\n' \
+        | fx_cmd 0 systemctl reboot --boot-loader-entry=help
+}
+d="$tmp/play"
+build "$d" laptop-sdboot-hybrid ready_to_play
+rc=$(run_play "$d" "" --dry-run play)
+check_eq "play dry-run: rc" 0 "$rc"
+check_true "play dry-run: shows the reboot" grep -q '\[dry-run\] systemctl reboot --boot-loader-entry=cachyos-eac.conf$' "$d/log"
+check_true "play dry-run: runs nothing" test ! -e "$d/commands"
+rc=$(run_play "$d" "n" play)
+check_eq "play declined: rc" 4 "$rc"
+check_true "play declined: runs nothing" test ! -e "$d/commands"
+rc=$(run_play "$d" "y" play)
+check_eq "play: rc" 0 "$rc"
+check_eq "play: one-shot reboot into the EAC entry" "systemctl reboot --boot-loader-entry=cachyos-eac.conf" "$(cat "$d/commands")"
+rm -f "$d/commands"
+rc=$(run_play "$d" "" play --yes)
+check_eq "play --yes: rc" 0 "$rc"
+check_true "play --yes: reboots without asking" test -s "$d/commands"
+# Not ready: setup not complete, Secure Boot off, entry unknown.
+play_not_complete() {
+    ready_to_play
+    fx_file /var/lib/eac-arch/state "phase=2-done"
+}
+d="$tmp/play-incomplete"
+build "$d" laptop-sdboot-hybrid play_not_complete
+rc=$(run_play "$d" "" play --yes)
+check_eq "play before setup is complete: rc" 6 "$rc"
+check_true "play before setup is complete: runs nothing" test ! -e "$d/commands"
+play_sb_off() {
+    ready_to_play
+    fx_efivar_u8 SecureBoot "$FX_GLOBAL" 0
+}
+d="$tmp/play-sb-off"
+build "$d" laptop-sdboot-hybrid play_sb_off
+rc=$(run_play "$d" "" play --yes)
+check_eq "play with Secure Boot off: rc" 6 "$rc"
+check_true "play with Secure Boot off: says so" grep -q 'Secure Boot is not enforced' "$d/log"
+play_no_entry() {
+    ready_to_play
+    printf 'arch-linux.efi\n' | fx_cmd 0 systemctl reboot --boot-loader-entry=help
+}
+d="$tmp/play-no-entry"
+build "$d" laptop-sdboot-hybrid play_no_entry
+rc=$(run_play "$d" "" play --yes)
+check_eq "play without the entry: rc" 6 "$rc"
+check_true "play without the entry: runs nothing" test ! -e "$d/commands"
+# Already in the EAC boot.
+d="$tmp/play-in-eac"
+build "$d" laptop-sdboot-hybrid ready_to_play
+printf '7.3.7-3-cachyos-eac\n' > "$d/cmd/uname_-r.out"
+rc=$(run_play "$d" "" play --yes)
+check_eq "play in the EAC boot: rc" 0 "$rc"
+check_true "play in the EAC boot: no reboot" test ! -e "$d/commands"
+
+# --- 21. Finish message is accurate ---------------------------------------------
+d="$tmp/finish-msg"
+build "$d" laptop-sdboot-hybrid phase2_extras
+fx_state_2done() {
+    local FX_ROOT=$d/root
+    fx_file /var/lib/eac-arch/state "phase=2-done"
+}
+fx_state_2done
+rc=$(run_setup "$d" "")
+check_eq "finish with Secure Boot off: rc" 6 "$rc"
+check_true "finish with Secure Boot off: never claims Secure Boot" test -z "$(grep 'boots with Secure Boot' "$d/log" || true)"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

@@ -39,6 +39,8 @@ expect_rc 2 "setup unknown argument" "$bin" setup --frob
 expect_rc 1 "setup refuses without root" env EAC_ARCH_UID=1000 "$bin" setup
 expect_rc 0 "update --help" "$bin" update --help
 expect_rc 1 "update refuses without root" env EAC_ARCH_UID=1000 "$bin" update
+expect_rc 0 "play --help" "$bin" play --help
+expect_rc 2 "play unknown argument" "$bin" play --frob
 expect_rc 0 "status --help" "$bin" status --help
 expect_rc 2 "status unknown argument" "$bin" status --frob
 expect_rc 0 "rollback --help" "$bin" rollback --help
@@ -70,6 +72,21 @@ expect_rc 0 "sysroot" bash -c '
     EAC_ARCH_SYSROOT='"$tmp/root"' probe cat "$(EAC_ARCH_SYSROOT='"$tmp/root"' probe sysfile /proc/cmdline)" | grep -q quiet'
 expect_rc 0 "dry-run run prints, does not execute" bash -c '
     EAC_ARCH_DRY_RUN=1 probe run touch '"$tmp/should-not-exist"'; test ! -e '"$tmp/should-not-exist"
+
+# make install: the installed command finds its libraries and quirks, for
+# both the default and a custom prefix.
+for prefix in /usr /usr/local; do
+    rm -rf "$tmp/inst"
+    expect_rc 0 "make install PREFIX=$prefix" make -s -C "$root" install DESTDIR="$tmp/inst" PREFIX="$prefix"
+    expect_rc 0 "installed --version ($prefix)" "$tmp/inst$prefix/bin/eac-arch" --version
+    # shellcheck disable=SC2016
+    expect_rc 0 "installed quirks found ($prefix)" bash -c '
+        EAC_ARCH_LIB='"$tmp/inst$prefix/lib/eac-arch"'
+        . "$EAC_ARCH_LIB/common.sh"; . "$EAC_ARCH_LIB/quirks.sh"
+        test -f "$EAC_ARCH_SHARE/quirks/lenovo.conf"'
+    expect_rc 0 "make uninstall PREFIX=$prefix" make -s -C "$root" uninstall DESTDIR="$tmp/inst" PREFIX="$prefix"
+    expect_rc 0 "uninstall removes the command ($prefix)" test ! -e "$tmp/inst$prefix/bin/eac-arch"
+done
 
 printf 'smoke: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
