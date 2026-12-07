@@ -15,6 +15,7 @@
 
 SYNCDB_TMP=""
 SYNCDB_OFFLINE=0
+SYNCDB_ROOT_OFFLINE=0   # offline forced because check runs as root
 declare -A SYNCDB_DIR=()     # repo -> extracted directory
 declare -A SYNCDB_SOURCE=()  # repo -> fixture | online | local
 

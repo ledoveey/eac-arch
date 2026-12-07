@@ -60,6 +60,10 @@ detect_packages() {
     # Version pins and AUR overlap need the sync databases.
     repos=(core extra cachyos)
     syncdb_load "${repos[@]}"
+    if [ "$SYNCDB_ROOT_OFFLINE" -eq 1 ]; then
+        add_finding info "$area" syncdb.root-offline "Running as root: package databases were not downloaded" \
+            "Run eac-arch check without sudo to compare the version pins with the current repositories."
+    fi
     for p in "${repos[@]}"; do
         src=${SYNCDB_SOURCE[$p]:-}
         case "$src" in

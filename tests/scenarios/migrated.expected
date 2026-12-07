@@ -20,6 +20,7 @@ info	boot	initramfs.hooks
 info	boot	initramfs.preset.linux-lts
 ok	boot	esp.space
 warn	modules	dkms.vboxhost
+info	packages	syncdb.root-offline
 ok	packages	pin.systemd.ok
 ok	packages	pin.nvidia-utils.ok
 info	packages	aur.overlap

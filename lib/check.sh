@@ -41,7 +41,9 @@ Usage: eac-arch check [--offline] [--porcelain]
 Read-only report: is this machine ready for Easy Anti-Cheat Linux v2?
 Changes nothing. Works without root; some checks then show [ROOT].
 
-  --offline     Do not download package databases (uses local copies, if any)
+  --offline     Do not download package databases (uses local copies, if any).
+                Always on when run as root: nothing is downloaded with root
+                privileges. Run without sudo for the current version pins.
   --porcelain   Machine-readable output: level<TAB>area<TAB>id, then the verdict
 
 Exit codes: 0 ready or already set up, 10 ready with changes, 20 unsupported.
@@ -59,6 +61,16 @@ cmd_check() {
         esac
         shift
     done
+
+    # Never download or unpack anything from the network as root. The local
+    # copies in /var/lib/pacman/sync were verified by pacman; a run without
+    # sudo checks the current pins.
+    if is_root; then
+        if [ "$SYNCDB_OFFLINE" -eq 0 ]; then
+            SYNCDB_OFFLINE=1
+            SYNCDB_ROOT_OFFLINE=1
+        fi
+    fi
 
     trap syncdb_cleanup EXIT
     if [ "$porcelain" -eq 0 ]; then

@@ -14,7 +14,7 @@ into CachyOS.
 git clone <this repository> && cd eac-arch
 bin/eac-arch check              # read-only; downloads package databases to a temp dir
 bin/eac-arch check --offline    # no network; uses local database copies, if any
-sudo bin/eac-arch check         # optional: also checks what only root can read
+sudo bin/eac-arch check         # optional: also reads what only root can; never downloads as root
 ```
 
 Exit code: `0` ready or already set up, `10` ready with changes, `20` unsupported.

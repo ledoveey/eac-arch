@@ -81,6 +81,24 @@ f "unassigned array" conf_array "$cfg" NOPE
 eq "scalar with quotes and comment" "/boot/EFI/Linux/x.efi" "$(conf_scalar "$cfg" default_uki)"
 f "commented-out scalar" conf_scalar "$cfg" default_image
 
+# offline mode never touches the network: a fake curl records any call
+shim=$(mktemp -d)
+printf '#!/bin/sh\ntouch "%s/called"\nexit 1\n' "$shim" > "$shim/curl"
+chmod 755 "$shim/curl"
+sync_with_fake_curl() (
+    # Runs in a subshell, so PATH and the syncdb state do not leak.
+    PATH="$shim:$PATH"
+    EAC_ARCH_FIXTURES=""
+    SYNCDB_OFFLINE=$1
+    syncdb_load cachyos
+    syncdb_cleanup
+)
+sync_with_fake_curl 1
+f "offline: curl not called" test -e "$shim/called"
+sync_with_fake_curl 0
+t "online: curl is called (shim sanity check)" test -e "$shim/called"
+rm -rf "$shim"
+
 # fixture names
 eq "fixture name" "df_-l_-B1_--output=target,avail,size" "$(_fixture_name df -l -B1 --output=target,avail,size)"
 eq "fixture name with path" "systemd-cryptenroll_-dev-nvme0n1p2" "$(_fixture_name systemd-cryptenroll /dev/nvme0n1p2)"
