@@ -109,6 +109,21 @@ act_backup() {
     act_journal backup "$1" "$copy"
 }
 
+_act_mkparents() {
+    # _act_mkparents </path>: create the missing parent directories of a
+    # path, top down, each with a journal entry (so rollback removes them).
+    local d=$1 missing=()
+    d=$(dirname -- "$d")
+    while [ ! -d "$(sysfile "$d")" ]; do
+        missing=("$d" "${missing[@]}")
+        d=$(dirname -- "$d")
+    done
+    for d in "${missing[@]}"; do
+        mkdir -m 755 -- "$(sysfile "$d")"
+        act_journal mkdir "$d"
+    done
+}
+
 act_mkdir() {
     # act_mkdir </path> [mode]
     if [ -d "$(sysfile "$1")" ]; then
@@ -118,7 +133,7 @@ act_mkdir() {
         _act_dry "mkdir $1"
         return 0
     fi
-    mkdir -p -- "$(dirname -- "$(sysfile "$1")")"
+    _act_mkparents "$1"
     mkdir -m "${2:-755}" -- "$(sysfile "$1")"
     act_journal mkdir "$1"
 }
@@ -151,7 +166,7 @@ act_write() {
     if [ -e "$f" ]; then
         copy=$(_act_save "$1")
     fi
-    mkdir -p -- "$(dirname -- "$f")"
+    _act_mkparents "$1"
     install -m "$mode" -- "$tmp" "$f.eac-arch-new"
     rm -f -- "$tmp"
     mv -f -- "$f.eac-arch-new" "$f"
@@ -176,7 +191,7 @@ act_copy() {
     if [ -e "$d" ]; then
         copy=$(_act_save "$2")
     fi
-    mkdir -p -- "$(dirname -- "$d")"
+    _act_mkparents "$2"
     install -m "$3" -- "$s" "$d"
     act_journal copy "$1" "$2" "$copy"
 }
