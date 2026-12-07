@@ -28,7 +28,7 @@ Commands:
   check      Read-only report: is this machine ready for EAC Linux v2?
   setup      Migrate to the EAC boot (run again after each reboot; it resumes)
   update     Update Arch and the EAC packages in one transaction
-  rollback   Undo setup, phase by phase
+  rollback   Undo setup, newest phase first (one phase per run)
   status     Show progress of a running setup
 
 Options:
@@ -71,7 +71,11 @@ main() {
             # shellcheck source=../lib/setup.sh
             . "$EAC_ARCH_LIB/setup.sh"
             cmd_setup "$@" ;;
-        update|rollback|status) not_implemented "$cmd" 3 ;;
+        rollback)
+            # shellcheck source=../lib/rollback.sh
+            . "$EAC_ARCH_LIB/rollback.sh"
+            cmd_rollback "$@" ;;
+        update|status) not_implemented "$cmd" 3 ;;
         *) err "unknown command: $cmd"; usage >&2; exit 2 ;;
     esac
 }
