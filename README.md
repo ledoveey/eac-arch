@@ -4,9 +4,10 @@ Run games protected by **Easy Anti-Cheat Linux v2** on **plain Arch Linux**, usi
 signed EAC kernel and boot loader that CachyOS publishes, without turning your system
 into CachyOS.
 
-> **Status: experimental, work in progress.** Only `eac-arch check` works so far: it is
-> read-only and safe on any machine. `setup`, `update` and `rollback` are not implemented
-> yet; they will change your boot chain and Secure Boot keys. Read [Disclaimer](#disclaimer).
+> **Status: experimental, work in progress.** `eac-arch check` is read-only and safe on
+> any machine, and so is `eac-arch --dry-run setup`. `eac-arch setup` phase 1 exists and
+> changes your boot chain (it does not touch Secure Boot keys); phase 2, `update` and
+> `rollback` are not implemented yet. Read [Disclaimer](#disclaimer).
 
 ## Try the check
 
@@ -19,6 +20,25 @@ sudo bin/eac-arch check         # optional: also reads what only root can; never
 
 Exit code: `0` ready or already set up, `10` ready with changes, `20` unsupported.
 `--porcelain` prints one `level<TAB>area<TAB>id` line per finding for scripts.
+
+## Setup, phase 1
+
+```sh
+bin/eac-arch --dry-run setup    # the full plan: every file diff and command, changes nothing
+sudo bin/eac-arch setup         # asks once (type "setup"), then runs phase 1
+```
+
+Phase 1 refuses machines that `check` marks unsupported, then: backups to
+`/var/lib/eac-arch/backup/`, `[cachyos]` in `/etc/eac-arch/pacman.conf`, the CachyOS key,
+a database sync and a version-pin check (it stops with exit code `21` if CachyOS has not
+caught up with Arch yet), the ESP moved to `/boot` if needed, the EAC packages in one
+full-upgrade transaction, the CachyOS-signed systemd-boot, the `CachyOS (EAC)` entry
+(`loader/entries/cachyos-eac.conf`, same options as the CachyOS wiki), entries for your
+normal kernels, a static verification, and the steps for the firmware visit. Every change
+is recorded in `/var/lib/eac-arch/journal` for the later `rollback`.
+
+Until phase 2 exists, do not clear your Secure Boot keys unless you enroll keys by hand
+following the CachyOS wiki.
 
 ## Why
 
@@ -79,7 +99,10 @@ one boot, when you want to play.
 - Installs `linux-cachyos-eac`, `systemd-boot-cachyos-signed`, `cachyos-eac-signing-key`,
   and the matching EAC NVIDIA module if you have an NVIDIA GPU, plus `sbctl`,
   `sbsigntools` and `tpm2-tools` from Arch.
-- Replaces your boot loader with the CachyOS-signed systemd-boot (ESP mounted at `/boot`).
+- Replaces your boot loader with the CachyOS-signed systemd-boot (ESP mounted at `/boot`;
+  an ESP at `/efi` or `/boot/efi` is moved there, its `fstab` entry changed). Adds the
+  `CachyOS (EAC)` entry and, if needed, entries for your normal kernels; your normal kernel
+  stays the default in `loader.conf`.
 - Enrolls your own Secure Boot keys, Microsoft's (required for GPU option ROMs) and the
   CachyOS EAC CA.
 
@@ -125,6 +148,12 @@ tests/check.sh --update              # rewrite expected outputs after an intende
 Scenario tests (`tests/scenarios/*.sh`) build synthetic machines at test time: system
 files go into a fake root (`EAC_ARCH_SYSROOT`), command output into a fixture directory
 (`EAC_ARCH_FIXTURES`), and the porcelain output must match the `.expected` file.
+
+Setup tests (`tests/setup.sh`) run phase 1 on the same synthetic machines. Files are
+written into the fake root; commands that change the system (pacman, bootctl, mount) are
+only appended to a command log (`EAC_ARCH_CMD_LOG`) and never run. With a fake root and no
+command log, setup refuses to run any command. All changes go through `lib/actions.sh`,
+which implements `--dry-run`, the backups and the journal.
 
 All detection code reads system files through `EAC_ARCH_SYSROOT` and command output
 through `EAC_ARCH_FIXTURES`, so the test suite runs without root against synthetic

@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `eac-arch setup`, phase 1: refuses unsupported machines, asks once, then backs up,
+  adds `[cachyos]` in a separate pacman config (`/etc/eac-arch/pacman.conf`) with the
+  CachyOS key and IgnorePkg for AUR packages, adds IgnorePkg for the EAC packages to
+  `/etc/pacman.conf`, checks the version pins after a sync, moves the ESP to `/boot`,
+  installs the EAC packages in one full-upgrade transaction, installs the CachyOS-signed
+  systemd-boot and the `CachyOS (EAC)` entry, verifies, and prints vendor-specific
+  firmware steps (new `firmware=` quirk key). Secure Boot keys are not touched.
+- Actions layer (`lib/actions.sh`): every system change honours `--dry-run`, is backed
+  up and recorded in a journal for the later `rollback`.
+- Setup tests on synthetic machines; commands go to a log instead of running.
 - `eac-arch check`: read-only report and verdict covering distribution, VM, UEFI and
   Secure Boot state, enrolled keys (CachyOS EAC CA, Microsoft, dbx), vendor quirks
   (ASUS, Gigabyte, MSI), TPM 2.0 and SHA-256 PCR bank, IOMMU, ESP location and free
