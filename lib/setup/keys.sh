@@ -205,7 +205,11 @@ setup_finish_check() {
             err "Running the EAC kernel; boot your normal kernel for this check"
             bad=1 ;;
         *)
-            ok "Your normal kernel boots with Secure Boot ($kernel)" ;;
+            if [ "$bad" -eq 0 ]; then
+                ok "Your normal kernel boots with Secure Boot enforced ($kernel)"
+            else
+                info "Running your normal kernel ($kernel)"
+            fi ;;
     esac
     return "$bad"
 }

@@ -313,8 +313,9 @@ setup_phase2() {
     else
         ok "Phase 2 done."
     fi
-    printf '\nNext: reboot into your normal kernel (the default entry). If Secure Boot is not\n'
-    printf 'enabled yet, enable it in the firmware on the way. Then run once more:\n'
+    printf '\nNext: reboot into the firmware setup and make sure Secure Boot is Enabled (some\n'
+    printf 'firmware turns it off when the keys are reset), then boot your normal kernel (the\n'
+    printf 'default entry) and run once more:\n'
     printf '  sudo eac-arch setup\n'
     printf 'If the normal kernel does not boot: turn Secure Boot off in the firmware and run\n'
     printf 'eac-arch check.\n'

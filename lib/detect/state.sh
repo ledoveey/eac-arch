@@ -45,7 +45,7 @@ detect_state() {
     if [ "$BOOT_ESP_READABLE" -eq 1 ]; then
         if [ ! -f "$(sysfile /boot/loader/entries/cachyos-eac.conf)" ]; then
             add_finding warn "$area" state.no-entry "Boot entry loader/entries/cachyos-eac.conf is missing" \
-                "Run eac-setup again (eac-arch will do this in a later version)."
+                "eac-arch play needs it. To recreate it, roll back phase 1 and run setup again."
         fi
     else
         add_finding root "$area" state.entry-unknown "EAC boot entry on the ESP not checked"

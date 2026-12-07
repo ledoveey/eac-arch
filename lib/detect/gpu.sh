@@ -70,7 +70,7 @@ detect_gpu() {
     if [ "$count" -gt 1 ]; then
         if [ "$laptop" -eq 1 ]; then
             add_finding warn "$area" gpu.hybrid "Hybrid graphics laptop (iGPU + NVIDIA)" \
-                "The EAC boot uses the same PRIME setup; this path is not tested yet."
+                "The EAC boot uses the same PRIME setup; tested on one AMD + NVIDIA laptop, other combinations not yet."
         else
             add_finding info "$area" gpu.multi "More than one GPU"
         fi
