@@ -4,11 +4,18 @@ Run games protected by **Easy Anti-Cheat Linux v2** on **plain Arch Linux**, usi
 signed EAC kernel and boot loader that CachyOS publishes, without turning your system
 into CachyOS.
 
-> **Status: experimental (0.1.1). The full migration has been done on one real machine**
-> (see [Tested](#tested)); every other path is covered only by tests on synthetic machines.
-> `eac-arch check`, `eac-arch status` and every `--dry-run` are read-only. `eac-arch setup`
-> changes your boot chain and Secure Boot keys; `eac-arch rollback` undoes it phase by
-> phase. Read [Disclaimer](#disclaimer).
+> [!WARNING]
+> **Early beta (0.1.1), tested on one machine.** The full migration, including Fortnite
+> running with Easy Anti-Cheat in the EAC boot, has been done on one laptop (see
+> [Tested](#tested)). `update` and `rollback` have not run on real hardware yet, and every
+> other path is covered only by tests on synthetic machines. `setup` changes your boot
+> chain and Secure Boot keys: **have a backup and a USB stick with the Arch ISO** before
+> you start, and read [Disclaimer](#disclaimer).
+>
+> Please report what happens on your machine, working or not: open an issue with the output
+> of `eac-arch check` (remove the board model line if you prefer).
+>
+> `eac-arch check`, `eac-arch status` and every `--dry-run` are read-only.
 
 ## Install
 
@@ -208,11 +215,14 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
 | LUKS root without TPM unlocking | yes | yes |
 | Lenovo firmware steps | yes | – |
 | `check`, setup phases 1 and 2, final check, `play`, NVIDIA driver in the EAC boot | yes | yes |
+| Fortnite with Easy Anti-Cheat in the EAC boot | yes | – |
+| `fix fortnite-nvidia` | the workaround itself, set by hand on another NVIDIA machine | yes |
 | GRUB, an existing systemd-boot, Intel CPUs, ASUS / Gigabyte / MSI firmware steps | no | yes |
 | `rollback`, `update` | no | yes |
 
 Reports from other machines, working or not, are welcome: open an issue with the output of
-`eac-arch check`. Read it before posting: it shows your board model and can show device
+`eac-arch check`, and say how far you got (setup phase, game). Read the output before
+posting: it shows your board model (remove that line if you prefer) and can show device
 paths from your kernel command line.
 
 ## Requirements
