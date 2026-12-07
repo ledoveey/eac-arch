@@ -71,7 +71,10 @@ act_begin() {
         return 0
     fi
     mkdir -p -- "$(sysfile "$ACT_BACKUP_DIR")"
-    chmod 700 -- "$(sysfile "$EAC_ARCH_STATE_DIR")" "$(sysfile "$EAC_ARCH_STATE_DIR/backup")"
+    # State and journal are readable (eac-arch status works without root);
+    # the backups are root only.
+    chmod 755 -- "$(sysfile "$EAC_ARCH_STATE_DIR")"
+    chmod 700 -- "$(sysfile "$EAC_ARCH_STATE_DIR/backup")"
     act_journal note "begin phase $1, backups in $ACT_BACKUP_DIR"
 }
 
@@ -233,7 +236,7 @@ act_state() {
             grep -v "^$1=" <<< "$cur" || true
         fi
         printf '%s=%s\n' "$1" "$2"
-    } | act_write "$f" 600
+    } | act_write "$f" 644
 }
 
 state_get() {
