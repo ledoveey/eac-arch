@@ -535,6 +535,99 @@ printf '7.3.7-3-cachyos-eac\n' > "$d/cmd/uname_-r.out"
 rc=$(run_rollback "$d" rollback)
 check_eq "rollback eac kernel: refused" 6 "$rc"
 
+# --- 14. Update ----------------------------------------------------------------
+run_cmd() {
+    # run_cmd <dir> <command> [args...]: eac-arch <command> on the machine.
+    local dir=$1 rc=0
+    shift
+    EAC_ARCH_SYSROOT="$dir/root" EAC_ARCH_FIXTURES="$dir/cmd" EAC_ARCH_UID="$(cat "$dir/uid")" \
+        EAC_ARCH_CMD_LOG="$dir/commands" NO_COLOR=1 "$bin" "$@" > "$dir/log" 2>&1 < /dev/null || rc=$?
+    printf '%s' "$rc"
+}
+CONF=/etc/eac-arch/pacman.conf
+CHECKDB=/var/lib/eac-arch/checkdb
+update_repo() {
+    # update_repo <nvidia-utils version in [extra]>: what pacman -Si reports
+    # from the private databases.
+    printf '' | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Sy
+    printf 'Repository      : cachyos\nName            : systemd-boot-cachyos-signed\nVersion         : 262.2_1-1\nDepends On      : systemd=262.2-1\n' \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/systemd-boot-cachyos-signed
+    printf 'Repository      : core\nName            : systemd\nVersion         : 262.2-1\nDepends On      : acl  libacl.so=1-64\n' \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si core/systemd
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-nvidia-open\nVersion         : 7.3.7-3\nDepends On      : linux-cachyos-eac=7.3.7-3  nvidia-utils=620.85.02\n' \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-nvidia-open
+    printf 'Repository      : extra\nName            : nvidia-utils\nVersion         : %s\n' "$1" \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si extra/nvidia-utils
+}
+installed_machine() {
+    # The laptop after setup: EAC packages installed, eac-arch config present.
+    phase2_extras
+    fx_file /var/lib/eac-arch/state "phase=complete"
+    fx_file /boot/EFI/systemd/systemd-bootx64.efi "placeholder systemd-boot signed by the CachyOS EAC CA"
+    fx_file "$CONF" "[options]"
+    fx_file /boot/loader/entries/cachyos-eac.conf "title   CachyOS (EAC)
+linux   /vmlinuz-linux-cachyos-eac
+initrd  /initramfs-linux-cachyos-eac.img
+options root=UUID=$FX_ZERO_UUID rw lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf iommu.passthrough=0 intel_iommu=on module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1"
+    printf 'linux-cachyos-eac 7.3.7-3\nlinux-cachyos-eac-nvidia-open 7.3.7-3\nsystemd-boot-cachyos-signed 262.2_1-1\ncachyos-eac-signing-key 1-2\n' \
+        >> "$FX_CMD/pacman_-Q.out"
+    update_repo 620.85.02-1
+}
+d="$tmp/up"
+before=$fail
+build "$d" laptop-sdboot-hybrid installed_machine
+rc=$(run_cmd "$d" --dry-run update)
+check_eq "update dry-run: rc" 0 "$rc"
+check_true "update dry-run: runs nothing" test ! -e "$d/commands"
+check_true "update dry-run: shows the transaction" grep -q '\[dry-run\] pacman --config /etc/eac-arch/pacman.conf -Syu$' "$d/log"
+# A new signed systemd-boot arrives with the update.
+printf 'newer placeholder systemd-boot\n' > "$d/root$SIGNED"
+rc=$(run_cmd "$d" update)
+check_eq "update: rc" 0 "$rc"
+check_eq "update: one transaction, nothing else" "pacman --config /etc/eac-arch/pacman.conf -Syu" "$(cat "$d/commands")"
+check_true "update: new systemd-boot copied to the ESP" cmp -s "$d/root$SIGNED" "$d/root/boot/EFI/systemd/systemd-bootx64.efi"
+check_true "update: config regenerated with [cachyos] last" grep -qx '\[cachyos\]' "$d/root$CONF"
+check_true "update: private database path links the local db" test -L "$d/root$CHECKDB/local"
+show_log_on_fail "$before" "$d"
+
+# Arch is ahead of CachyOS: wait, change nothing.
+pins_behind() {
+    installed_machine
+    update_repo 620.90.01-1
+}
+d="$tmp/up-wait"
+build "$d" laptop-sdboot-hybrid pins_behind
+rc=$(run_cmd "$d" update)
+check_eq "update wait: rc" 21 "$rc"
+check_true "update wait: no transaction" test ! -e "$d/commands"
+check_true "update wait: names the mismatch" grep -q 'needs nvidia-utils=620.85.02, but \[extra\] has 620.90.01-1' "$d/log"
+
+# Not set up yet.
+d="$tmp/up-none"
+build "$d" laptop-sdboot-hybrid laptop_pins_match
+rc=$(run_cmd "$d" update)
+check_eq "update without setup: rc" 1 "$rc"
+check_true "update without setup: says so" grep -q 'run sudo eac-arch setup first' "$d/log"
+
+# --- 15. Status ------------------------------------------------------------------
+d="$tmp/st"
+build "$d" laptop-sdboot-hybrid phase2_extras
+printf '1000\n' > "$d/uid"
+rc=$(run_cmd "$d" status --porcelain)
+check_eq "status fresh: rc" 0 "$rc"
+check_eq "status fresh: porcelain" "phase	none
+next	not started: run eac-arch check, then sudo eac-arch setup
+secure-boot	setup-mode
+journal	0" "$(cat "$d/log")"
+printf '0\n' > "$d/uid"
+rc=$(run_setup "$d" setup)
+printf '1000\n' > "$d/uid"
+rc=$(run_cmd "$d" status)
+check_eq "status after phase 1, as a normal user: rc" 0 "$rc"
+check_true "status after phase 1: phase" grep -qx 'Setup:        phase 1 done' "$d/log"
+check_true "status after phase 1: next step" grep -q '^Next:         firmware visit' "$d/log"
+check_true "status after phase 1: journal" grep -qE '^Journal:      [0-9]+ entries' "$d/log"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1
