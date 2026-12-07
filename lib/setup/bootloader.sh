@@ -13,7 +13,7 @@ EAC_ENTRY=/boot/loader/entries/cachyos-eac.conf
 EAC_KERNEL=/vmlinuz-linux-cachyos-eac
 EAC_INITRD=/initramfs-linux-cachyos-eac.img
 EAC_CA=/usr/share/cachyos-eac/cachyos-eac-ca.crt
-EAC_REQ=(lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf iommu.passthrough=0
+EAC_REQ=(lockdown=integrity "lsm=landlock,lockdown,yama,integrity,bpf" iommu.passthrough=0
     intel_iommu=on module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1)
 LOADER_CONF=/boot/loader/loader.conf
 SETUP_DEFAULT_ENTRY=""

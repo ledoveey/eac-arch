@@ -190,13 +190,13 @@ actions_real() (
     act_begin test
     printf 'new\n' | act_write /etc/x 644 || return 1
     printf 'newer\n' | act_write /etc/x 644 || return 1
-    act_run "undo it" do it || return 1
+    act_run "undo it" touch it || return 1
     [ "$(cat "$act_root/etc/x")" = newer ] || return 1
     [ "$(cat "$act_root$ACT_BACKUP_DIR/etc/x")" = old ] || return 1
     [ "$(cat "$act_root$ACT_BACKUP_DIR/etc/x.2")" = new ] || return 1
     grep -qP '\ttest\twrite\t/etc/x\t\S+/etc/x$' "$act_root/state/journal" || return 1
-    grep -qP '\ttest\trun\tundo\\ it\tdo\tit$' "$act_root/state/journal" || return 1
-    [ "$(cat "$act_root/cmds")" = "do it" ] || return 1
+    grep -qP '\ttest\trun\tundo\\ it\ttouch\tit$' "$act_root/state/journal" || return 1
+    [ "$(cat "$act_root/cmds")" = "touch it" ] || return 1
 )
 t "actions: dry-run changes nothing" actions_dry_run
 t "actions: journal and backups" actions_real

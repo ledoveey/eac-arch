@@ -118,7 +118,8 @@ act_mkdir() {
         _act_dry "mkdir $1"
         return 0
     fi
-    mkdir -p -m "${2:-755}" -- "$(sysfile "$1")"
+    mkdir -p -- "$(dirname -- "$(sysfile "$1")")"
+    mkdir -m "${2:-755}" -- "$(sysfile "$1")"
     act_journal mkdir "$1"
 }
 
