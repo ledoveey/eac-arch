@@ -23,6 +23,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (restores saved files, removes new ones, runs the recorded undo commands, moves the ESP
   back and restores the kernels in the old `/boot`); resumable, refuses phase 1 while
   Secure Boot is enforced or the EAC kernel runs.
+- `eac-arch update`: checks the version pins against databases synced into a private
+  path, then updates Arch and the EAC packages in one `pacman -Syu` through the eac-arch
+  config; waits (exit code 21) without changing anything when CachyOS is behind; copies a
+  new signed systemd-boot to the ESP and verifies the EAC boot path.
+- `eac-arch status`: setup phase, next step, Secure Boot state and journal size, without
+  root; `--porcelain`.
 - Actions layer (`lib/actions.sh`): every system change honours `--dry-run`, is backed
   up and recorded in a journal for the later `rollback`.
 - Setup tests on synthetic machines; commands go to a log instead of running.

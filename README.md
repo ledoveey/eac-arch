@@ -7,8 +7,7 @@ into CachyOS.
 > **Status: experimental, work in progress, not yet tested on real hardware.**
 > `eac-arch check` is read-only and safe on any machine, and so is
 > `eac-arch --dry-run setup`. `eac-arch setup` changes your boot chain and Secure Boot keys.
-> `eac-arch rollback` undoes it phase by phase. `update` is not implemented yet.
-> Read [Disclaimer](#disclaimer).
+> `eac-arch rollback` undoes it phase by phase. Read [Disclaimer](#disclaimer).
 
 ## Try the check
 
@@ -113,9 +112,15 @@ In priority order:
 
 Afterwards:
 
-- `eac-arch update` updates Arch **and** the EAC packages in a single pacman transaction.
-  The EAC packages pin exact `nvidia-utils` and `systemd` versions; if Arch is ahead of
-  CachyOS, it tells you to **wait** and changes nothing. It never forces.
+- `sudo eac-arch update` updates Arch **and** the EAC packages in a single pacman
+  transaction. The EAC packages pin exact `nvidia-utils` and `systemd` versions; if Arch is
+  ahead of CachyOS, it tells you to **wait** (exit code `21`) and changes nothing. The pins
+  are checked against databases synced into a private path
+  (`/var/lib/eac-arch/checkdb`, like `checkupdates`), so a refused update never leaves
+  `/var/lib/pacman/sync` half updated. It never forces. A new signed systemd-boot is
+  copied to the ESP afterwards.
+- `eac-arch status` (no root needed) shows the setup phase, the next step and the Secure
+  Boot state; `--porcelain` for scripts.
 - `eac-arch rollback` undoes the migration phase by phase (implemented, see [Rollback](#rollback)).
 
 Your normal kernel stays your default boot entry. The EAC kernel is booted on demand, for
