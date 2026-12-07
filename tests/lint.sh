@@ -31,11 +31,29 @@ if [ -n "$style" ]; then
     fail=1
 fi
 
+# Two passes of the linter (config in .shellcheckrc):
+#  1. entry points (bin/*, tests/*.sh) with -x, so the libraries they source
+#     are followed and globals shared between files count as used;
+#  2. every library on its own, with SC2034 (unused variable) excluded,
+#     because shellcheck reports problems only in the files it was given and
+#     a library's globals are used by other files.
 if command -v shellcheck >/dev/null 2>&1; then
-    if ! shellcheck -x "${files[@]}"; then
+    entry=()
+    libs=()
+    for f in "${files[@]}"; do
+        case "$f" in
+            tests/*/*) libs+=("$f") ;;
+            bin/*|tests/*.sh) entry+=("$f") ;;
+            *) libs+=("$f") ;;
+        esac
+    done
+    if ! shellcheck -x "${entry[@]}"; then
         fail=1
     fi
-    printf 'shellcheck: done\n'
+    if ! shellcheck -x -e SC2034 "${libs[@]}"; then
+        fail=1
+    fi
+    printf 'shellcheck: %d entry points, %d libraries\n' "${#entry[@]}" "${#libs[@]}"
 else
     printf 'shellcheck: not installed, skipped\n'
 fi

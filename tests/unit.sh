@@ -8,10 +8,14 @@ root=$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")
 EAC_ARCH_LIB="$root/lib"
 # shellcheck source=../lib/common.sh
 . "$root/lib/common.sh"
-for f in findings syncdb quirks detect/gpu; do
-    # shellcheck source=/dev/null
-    . "$root/lib/$f.sh"
-done
+# shellcheck source=../lib/findings.sh
+. "$root/lib/findings.sh"
+# shellcheck source=../lib/syncdb.sh
+. "$root/lib/syncdb.sh"
+# shellcheck source=../lib/quirks.sh
+. "$root/lib/quirks.sh"
+# shellcheck source=../lib/detect/gpu.sh
+. "$root/lib/detect/gpu.sh"
 
 pass=0
 fail=0

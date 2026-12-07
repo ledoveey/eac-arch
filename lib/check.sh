@@ -3,13 +3,34 @@
 #
 # `eac-arch check`: read-only report and verdict. Changes nothing.
 
-for _f in findings efi quirks pkgs syncdb \
-          detect/system detect/firmware detect/platform detect/gpu \
-          detect/boot detect/crypto detect/modules detect/packages detect/state; do
-    # shellcheck source=/dev/null
-    . "$EAC_ARCH_LIB/$_f.sh"
-done
-unset _f
+# shellcheck source=findings.sh
+. "$EAC_ARCH_LIB/findings.sh"
+# shellcheck source=efi.sh
+. "$EAC_ARCH_LIB/efi.sh"
+# shellcheck source=quirks.sh
+. "$EAC_ARCH_LIB/quirks.sh"
+# shellcheck source=pkgs.sh
+. "$EAC_ARCH_LIB/pkgs.sh"
+# shellcheck source=syncdb.sh
+. "$EAC_ARCH_LIB/syncdb.sh"
+# shellcheck source=detect/system.sh
+. "$EAC_ARCH_LIB/detect/system.sh"
+# shellcheck source=detect/firmware.sh
+. "$EAC_ARCH_LIB/detect/firmware.sh"
+# shellcheck source=detect/platform.sh
+. "$EAC_ARCH_LIB/detect/platform.sh"
+# shellcheck source=detect/gpu.sh
+. "$EAC_ARCH_LIB/detect/gpu.sh"
+# shellcheck source=detect/boot.sh
+. "$EAC_ARCH_LIB/detect/boot.sh"
+# shellcheck source=detect/crypto.sh
+. "$EAC_ARCH_LIB/detect/crypto.sh"
+# shellcheck source=detect/modules.sh
+. "$EAC_ARCH_LIB/detect/modules.sh"
+# shellcheck source=detect/packages.sh
+. "$EAC_ARCH_LIB/detect/packages.sh"
+# shellcheck source=detect/state.sh
+. "$EAC_ARCH_LIB/detect/state.sh"
 
 CHECK_AREAS=(system firmware platform boot crypto gpu modules packages state)
 
