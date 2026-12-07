@@ -6,6 +6,20 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-07
+
+### Added
+
+- `eac-arch fix`: optional, reversible game fixes. `fortnite-nvidia` works around
+  Fortnite (Performance mode, D3D12 through vkd3d-proton) hanging on NVIDIA with Xid 109 /
+  CTX SWITCH TIMEOUT, by setting `VKD3D_DISABLE_EXTENSIONS=VK_NV_raw_access_chains` in
+  `~/.config/environment.d` for the user who ran sudo (owned by that user, never root's
+  home). Journaled; `fix remove` and rollback of phase 2 remove it. An existing
+  `VKD3D_DISABLE_EXTENSIONS` setting is never overridden.
+- The final `setup` run offers the fix when it finds an NVIDIA GPU; `check` reports
+  whether it is applied.
+- `docs/known-issues.md`.
+
 ## [0.1.0] - 2026-12-07
 
 First public version. The full migration has been done on one real machine; see
@@ -48,5 +62,6 @@ First public version. The full migration has been done on one real machine; see
 - Tests on synthetic machines (no root, no network, no real system data) and a GitHub
   Actions workflow that runs them with shellcheck in an Arch Linux container.
 
-[Unreleased]: https://github.com/ledoveey/eac-arch/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ledoveey/eac-arch/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/ledoveey/eac-arch/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ledoveey/eac-arch/releases/tag/v0.1.0

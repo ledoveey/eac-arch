@@ -4,7 +4,7 @@ Run games protected by **Easy Anti-Cheat Linux v2** on **plain Arch Linux**, usi
 signed EAC kernel and boot loader that CachyOS publishes, without turning your system
 into CachyOS.
 
-> **Status: experimental (0.1.0). The full migration has been done on one real machine**
+> **Status: experimental (0.1.1). The full migration has been done on one real machine**
 > (see [Tested](#tested)); every other path is covered only by tests on synthetic machines.
 > `eac-arch check`, `eac-arch status` and every `--dry-run` are read-only. `eac-arch setup`
 > changes your boot chain and Secure Boot keys; `eac-arch rollback` undoes it phase by
@@ -78,6 +78,21 @@ pick "CachyOS (EAC)" in the boot menu, or run
 `systemctl reboot --boot-loader-entry=cachyos-eac.conf` yourself.
 
 Every change is recorded in `/var/lib/eac-arch/journal`.
+
+## Game fixes
+
+```sh
+eac-arch fix list
+sudo eac-arch fix apply fortnite-nvidia    # asks first; -y skips the question
+sudo eac-arch fix remove fortnite-nvidia
+```
+
+Optional, reversible workarounds for known game problems, described in
+[docs/known-issues.md](docs/known-issues.md). `fortnite-nvidia` stops Fortnite's D3D12
+mode from hanging on NVIDIA GPUs (Xid 109) by disabling one vkd3d-proton extension in your
+session environment. The file goes into the home of the user who ran `sudo`, owned by
+that user, and takes effect after the next login. The final `setup` run offers it when it
+finds an NVIDIA GPU, and `check` says whether it is applied.
 
 ## Rollback
 
