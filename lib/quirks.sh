@@ -10,6 +10,7 @@
 #   enroll_firmware_builtin=no   sbctl enroll-keys without --firmware-builtin
 #   setupmode_after_reset=yes    SetupMode variable updates only after a reset
 #   note=...                     free text, may repeat
+#   firmware=...                 a step for the firmware visit, may repeat
 
 EAC_ARCH_SHARE="${EAC_ARCH_SHARE:-$(dirname -- "$EAC_ARCH_LIB")/share}"
 if [ ! -d "$EAC_ARCH_SHARE/quirks" ]; then

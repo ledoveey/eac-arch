@@ -37,7 +37,9 @@ Options:
   -h, --help      Show this help
   -V, --version   Show version
 
-Status: experimental. Only `check` will be safe to run on any machine.
+Status: experimental. `check` and `--dry-run setup` change nothing; `setup`
+phase 1 changes your boot chain (Secure Boot keys only in phase 2, not yet
+implemented).
 EOF
 }
 
@@ -66,7 +68,11 @@ main() {
             # shellcheck source=../lib/check.sh
             . "$EAC_ARCH_LIB/check.sh"
             cmd_check "$@" ;;
-        setup|update|rollback|status) not_implemented "$cmd" 3 ;;
+        setup)
+            # shellcheck source=../lib/setup.sh
+            . "$EAC_ARCH_LIB/setup.sh"
+            cmd_setup "$@" ;;
+        update|rollback|status) not_implemented "$cmd" 3 ;;
         *) err "unknown command: $cmd"; usage >&2; exit 2 ;;
     esac
 }

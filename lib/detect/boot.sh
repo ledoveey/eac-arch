@@ -197,7 +197,7 @@ detect_boot() {
                         "Not supported yet: the kernels would have to move onto the ESP."
                 else
                     add_finding change "$area" esp.move "ESP mounted at $BOOT_ESP" \
-                        "setup remounts it at /boot (eac-setup requires this); the old /boot contents are kept in /boot.old."
+                        "setup remounts it at /boot (eac-setup requires this); the old /boot is backed up and stays untouched underneath."
                     if [ "$ROOT_ENCRYPTED" -eq 1 ]; then
                         add_finding info "$area" esp.kernels-unencrypted "Kernels and initramfs move from the encrypted root to the ESP" \
                             "Normal with Secure Boot: their integrity is protected by signatures, so no secrets may go into the initramfs."

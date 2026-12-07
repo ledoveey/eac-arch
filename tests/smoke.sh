@@ -34,7 +34,10 @@ expect_rc 2 "unknown command" "$bin" frobnicate
 expect_rc 2 "unknown option" "$bin" --frob
 expect_rc 0 "check --help" "$bin" check --help
 expect_rc 2 "check unknown argument" "$bin" check --frob
-expect_rc 3 "setup not implemented yet" "$bin" --dry-run setup
+expect_rc 0 "setup --help" "$bin" setup --help
+expect_rc 2 "setup unknown argument" "$bin" setup --frob
+expect_rc 1 "setup refuses without root" env EAC_ARCH_UID=1000 "$bin" setup
+expect_rc 3 "update not implemented yet" "$bin" update
 
 # Injection seams in lib/common.sh
 mkdir -p "$tmp/fx" "$tmp/root/proc"
