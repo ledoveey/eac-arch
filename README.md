@@ -7,7 +7,8 @@ into CachyOS.
 > **Status: experimental, work in progress, not yet tested on real hardware.**
 > `eac-arch check` is read-only and safe on any machine, and so is
 > `eac-arch --dry-run setup`. `eac-arch setup` changes your boot chain and Secure Boot keys.
-> `update` and `rollback` are not implemented yet. Read [Disclaimer](#disclaimer).
+> `eac-arch rollback` undoes it phase by phase. `update` is not implemented yet.
+> Read [Disclaimer](#disclaimer).
 
 ## Try the check
 
@@ -49,7 +50,25 @@ sudo bin/eac-arch setup         # asks once, then runs; run it again after each 
    enforced, and tells you how to boot the EAC entry once
    (`systemctl reboot --boot-loader-entry=cachyos-eac.conf`).
 
-Every change is recorded in `/var/lib/eac-arch/journal` for the later `rollback`.
+Every change is recorded in `/var/lib/eac-arch/journal`.
+
+## Rollback
+
+```sh
+bin/eac-arch --dry-run rollback   # what the next rollback undoes
+sudo bin/eac-arch rollback        # undoes the newest phase (type "rollback"); run again for the previous one
+```
+
+`rollback` undoes the journal of the newest phase in reverse order: saved files are put
+back, new files and directories removed, and the recorded undo command of each step runs
+(`bootctl remove`, `pacman -Rns` of the packages setup added, the ESP moved back, the
+CachyOS key deleted). After moving the ESP back it copies your installed kernels back to
+the old `/boot` and runs `mkinitcpio -P`. If it stops half way, the next run continues
+where it stopped.
+
+Two things it cannot undo from Linux, and says so: enrolled Secure Boot keys (use "Restore
+factory keys" in the firmware) and the system upgrade done with the EAC packages. Undoing
+phase 1 needs Secure Boot off and your normal kernel running (exit code `6` otherwise).
 
 ## Why
 
@@ -97,7 +116,7 @@ Afterwards:
 - `eac-arch update` updates Arch **and** the EAC packages in a single pacman transaction.
   The EAC packages pin exact `nvidia-utils` and `systemd` versions; if Arch is ahead of
   CachyOS, it tells you to **wait** and changes nothing. It never forces.
-- `eac-arch rollback` undoes the migration phase by phase.
+- `eac-arch rollback` undoes the migration phase by phase (implemented, see [Rollback](#rollback)).
 
 Your normal kernel stays your default boot entry. The EAC kernel is booted on demand, for
 one boot, when you want to play.

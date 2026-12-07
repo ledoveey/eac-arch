@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   already exist outside Setup Mode), signs the normal kernels or UKIs with `sbctl sign -s`,
   verifies db and the signatures; a third run confirms Secure Boot is enforced. Each run
   resumes from `/var/lib/eac-arch/state`.
+- `eac-arch rollback`: undoes the newest setup phase from the journal in reverse order
+  (restores saved files, removes new ones, runs the recorded undo commands, moves the ESP
+  back and restores the kernels in the old `/boot`); resumable, refuses phase 1 while
+  Secure Boot is enforced or the EAC kernel runs.
 - Actions layer (`lib/actions.sh`): every system change honours `--dry-run`, is backed
   up and recorded in a journal for the later `rollback`.
 - Setup tests on synthetic machines; commands go to a log instead of running.
