@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Several unsupported things at once: a VM, no TPM, shim, a separate /boot
 # partition with the ESP at /efi, a LUKS keyfile in FILES=(), a CachyOS
 # optimized repository, a locally built EAC kernel. Expected: unsupported.

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Runs the whole test suite (bash -n, shellcheck, smoke, unit, check
+# scenarios, setup/rollback/update tests) in an Arch Linux container: the
+# tests need pacman's vercmp and bsdtar. No root, no network beyond the
+# package install, no real machine data.
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install test dependencies
+        run: pacman -Syu --noconfirm --needed bash make diffutils libarchive shellcheck git
+      - uses: actions/checkout@v4
+      - name: Run the tests as a normal user
+        run: |
+          useradd -m tester
+          chown -R tester: "$GITHUB_WORKSPACE"
+          su tester -c "cd '$GITHUB_WORKSPACE' && make test"

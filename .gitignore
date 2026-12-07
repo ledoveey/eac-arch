@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # --- Runtime output of eac-arch (never commit: may contain machine data) ---
 *.log
 logs/

@@ -12,9 +12,15 @@
 #   note=...                     free text, may repeat
 #   firmware=...                 a step for the firmware visit, may repeat
 
-EAC_ARCH_SHARE="${EAC_ARCH_SHARE:-$(dirname -- "$EAC_ARCH_LIB")/share}"
-if [ ! -d "$EAC_ARCH_SHARE/quirks" ]; then
-    EAC_ARCH_SHARE=/usr/share/eac-arch
+# share/: next to lib/ in a checkout, <prefix>/share/eac-arch next to
+# <prefix>/lib/eac-arch when installed, or /usr/share/eac-arch.
+if [ -z "${EAC_ARCH_SHARE:-}" ]; then
+    for EAC_ARCH_SHARE in "$(dirname -- "$EAC_ARCH_LIB")/share" \
+        "$(dirname -- "$(dirname -- "$EAC_ARCH_LIB")")/share/eac-arch" /usr/share/eac-arch; do
+        if [ -d "$EAC_ARCH_SHARE/quirks" ]; then
+            break
+        fi
+    done
 fi
 
 QUIRK_FILE=""

@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # A machine where the migration is finished: Secure Boot on with own +
 # Microsoft keys + CachyOS EAC CA, CachyOS-signed systemd-boot, EAC packages,
 # nvidia-open-lts, VirtualBox DKMS, empty dbx. Gigabyte board. Run as root.

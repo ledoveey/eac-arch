@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Resolve "# shellcheck source=" paths relative to the file that sources them.
 source-path=SCRIPTDIR
 external-sources=true

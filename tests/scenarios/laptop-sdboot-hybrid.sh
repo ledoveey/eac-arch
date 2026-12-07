@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Laptop: systemd-boot, ESP at /boot (root-only), no encryption, Intel iGPU
 # + NVIDIA Ampere laptop GPU with precompiled nvidia-open, firmware already in
 # Setup Mode, SHA-256 PCR bank off, Arch has a newer nvidia-utils than the

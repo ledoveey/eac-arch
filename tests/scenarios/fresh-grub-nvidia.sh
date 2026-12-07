@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Desktop on plain Arch: GRUB, ESP at /boot/efi, LUKS root, NVIDIA Ampere
 # with nvidia-open-dkms, VirtualBox DKMS, Secure Boot off with factory keys,
 # ASUS board, AMD CPU. Run as a normal user. Expected: ready with changes.
