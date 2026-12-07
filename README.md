@@ -32,8 +32,10 @@ sudo bin/eac-arch setup         # asks once, then runs; run it again after each 
 
 1. **First run** (type `setup` to confirm). Refuses machines that `check` marks
    unsupported, then: backups to `/var/lib/eac-arch/backup/`, `[cachyos]` in
-   `/etc/eac-arch/pacman.conf`, the CachyOS key, a database sync and a version-pin check
-   (it stops with exit code `21` if CachyOS has not caught up with Arch yet), the ESP moved
+   `/etc/eac-arch/pacman.conf`, the CachyOS key, a version-pin check against a private
+   copy of the package databases (exit code `21` if the EAC packages and the Arch packages
+   do not fit yet, saying whether Arch or CachyOS is behind; `/var/lib/pacman/sync` stays
+   untouched until the pins fit), the ESP moved
    to `/boot` if needed, the EAC packages in one full-upgrade transaction, the
    CachyOS-signed systemd-boot, the `CachyOS (EAC)` entry (`loader/entries/cachyos-eac.conf`,
    same options as the CachyOS wiki), entries for your normal kernels, a static

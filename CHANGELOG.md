@@ -5,6 +5,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- setup: the Secure Boot variables are backed up with a plain read (`cp` fails on
+  efivarfs with "Illegal seek"), and any failed backup stops the run before the change.
+- setup: the version pins were compared against a stale extraction of the database
+  from before the sync, and refused although they matched. Pins are now checked by pacman
+  against a private copy of the databases, so a refused run no longer leaves
+  `/var/lib/pacman/sync` synced without an upgrade; the message says whether Arch (for
+  example a lagging mirror) or CachyOS is behind.
+
 ### Added
 
 - `eac-arch setup`, phase 1: refuses unsupported machines, asks once, then backs up,
