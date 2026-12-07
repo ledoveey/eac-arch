@@ -775,6 +775,36 @@ check_true "esp resume: EAC entry loads the microcode" grep -qx 'initrd  /intel-
 check_true "esp resume: no second move" test -z "$(grep -E '^(u?mount) ' "$d/commands" || true)"
 show_log_on_fail "$before" "$d"
 
+# --- 19. ESP space after phase 1 -------------------------------------------------
+# Phase 1 put the EAC kernel and initramfs on the ESP; phase 2 must not ask
+# for that space again.
+eac_installed_small_esp() {
+    phase1_done
+    printf 'linux-cachyos-eac 7.3.7-3\nlinux-cachyos-eac-nvidia-open 7.3.7-3\nsystemd-boot-cachyos-signed 262.2_1-1\ncachyos-eac-signing-key 1-2\n' \
+        >> "$FX_CMD/pacman_-Q.out"
+    printf 'Mounted on Avail Size\n/ 100000000000 500000000000\n/boot 120000000 850000000\n' \
+        | fx_cmd 0 df -l -B1 --output=target,avail,size
+}
+d="$tmp/space-p2"
+build "$d" laptop-sdboot-hybrid eac_installed_small_esp
+enrolled_db "$d"
+rc=$(run_setup "$d" enroll)
+check_eq "space p2: phase 2 runs with 114 MiB free" 0 "$rc"
+check_true "space p2: no space blocker" test -z "$(grep 'ESP: only' "$d/log" || true)"
+# Very little space left: a warning in check, never a blocker.
+eac_installed_full_esp() {
+    eac_installed_small_esp
+    printf 'Mounted on Avail Size\n/ 100000000000 500000000000\n/boot 20000000 850000000\n' \
+        | fx_cmd 0 df -l -B1 --output=target,avail,size
+}
+d="$tmp/space-full"
+build "$d" laptop-sdboot-hybrid eac_installed_full_esp
+rc=0
+EAC_ARCH_SYSROOT="$d/root" EAC_ARCH_FIXTURES="$d/cmd" EAC_ARCH_UID=0 NO_COLOR=1 \
+    "$bin" check --porcelain > "$d/log" 2>&1 || rc=$?
+check_true "space full: warning" grep -qP '^warn\tboot\tesp.space-tight$' "$d/log"
+check_true "space full: not unsupported" test -z "$(grep -P '^verdict\tunsupported$' "$d/log" || true)"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

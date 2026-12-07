@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- check / setup: after phase 1 the ESP space check still asked for room for the EAC
+  kernel and initramfs, which were already on the ESP, and refused phase 2. With the EAC
+  kernel installed only a reserve for updates is checked, and too little of it is a
+  warning.
 - setup: replacing `nvidia-open-dkms` (or the closed NVIDIA packages) failed with
   "unresolvable package conflicts", because the full upgrade made the old package an
   upgrade target too. It is now excluded from the upgrade (`--ignore`), so pacman offers to
