@@ -31,6 +31,8 @@
 . "$EAC_ARCH_LIB/detect/packages.sh"
 # shellcheck source=detect/state.sh
 . "$EAC_ARCH_LIB/detect/state.sh"
+# shellcheck source=fixes.sh
+. "$EAC_ARCH_LIB/fixes.sh"
 
 CHECK_AREAS=(system firmware platform boot crypto gpu modules packages state)
 
@@ -88,6 +90,7 @@ cmd_check() {
         detect_platform
         pkgs_load
         detect_gpu
+        detect_fixes
         detect_crypto
         detect_boot
         detect_modules

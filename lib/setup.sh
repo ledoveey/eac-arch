@@ -70,6 +70,7 @@ setup_detect() {
         detect_platform
         pkgs_load
         detect_gpu
+        detect_fixes
         detect_crypto
         detect_boot
         detect_modules
@@ -335,6 +336,7 @@ setup_finish() {
         warn "dbx (revoked signatures) is empty after clearing the keys. Restore it: fwupdmgr refresh && fwupdmgr update"
     fi
     ok "Setup is complete. Your normal kernel stays the default boot entry."
+    fix_offer
     setup_eac_hint
 }
 

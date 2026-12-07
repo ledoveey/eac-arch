@@ -11,6 +11,7 @@ info	gpu	gpu.intel
 warn	gpu	gpu.hybrid
 ok	gpu	nvidia.turing
 ok	gpu	nvidia.precompiled
+info	gpu	fix.fortnite-nvidia
 info	crypto	luks.none
 ok	boot	esp.boot
 ok	boot	loader.systemd-boot

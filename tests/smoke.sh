@@ -41,6 +41,9 @@ expect_rc 0 "update --help" "$bin" update --help
 expect_rc 1 "update refuses without root" env EAC_ARCH_UID=1000 "$bin" update
 expect_rc 0 "play --help" "$bin" play --help
 expect_rc 2 "play unknown argument" "$bin" play --frob
+expect_rc 0 "fix --help" "$bin" fix --help
+expect_rc 2 "fix without action" "$bin" fix
+expect_rc 2 "fix unknown name" env EAC_ARCH_UID=0 "$bin" fix apply nope
 expect_rc 0 "status --help" "$bin" status --help
 expect_rc 2 "status unknown argument" "$bin" status --frob
 expect_rc 0 "rollback --help" "$bin" rollback --help

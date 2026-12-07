@@ -123,6 +123,10 @@ fx_arch_os() {
 ID=arch'
     printf 'x86_64\n' | fx_cmd 0 uname -m
     printf 'none\n' | fx_cmd 1 systemd-detect-virt
+    # The desktop user (game fixes live in their home).
+    printf 'user\n' | fx_cmd 0 id -un
+    printf 'user:x:1000:1000::/home/user:/bin/bash\n' | fx_cmd 0 getent passwd user
+    fx_dir /home/user
 }
 
 fx_uefi() {

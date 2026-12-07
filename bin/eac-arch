@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # eac-arch: Easy Anti-Cheat Linux v2 on plain Arch Linux.
-# Entry point: check | setup | play | update | rollback | status
+# Entry point: check | setup | play | fix | update | rollback | status
 set -euo pipefail
 
-EAC_ARCH_VERSION="0.1.0"
+EAC_ARCH_VERSION="0.1.1"
 
 # Locate lib/: next to bin/ in a checkout, <prefix>/lib/eac-arch when
 # installed with `make install PREFIX=<prefix>`, or /usr/lib/eac-arch.
@@ -33,6 +33,7 @@ Commands:
   check      Read-only report: is this machine ready for EAC Linux v2?
   setup      Migrate to the EAC boot (run again after each reboot; it resumes)
   play       Reboot once into the EAC boot entry
+  fix        Optional fixes for known game problems (fix list)
   update     Update Arch and the EAC packages in one transaction
   rollback   Undo setup, newest phase first (one phase per run)
   status     Show progress of a running setup
@@ -81,6 +82,12 @@ main() {
             # shellcheck source=../lib/play.sh
             . "$EAC_ARCH_LIB/play.sh"
             cmd_play "$@" ;;
+        fix)
+            # shellcheck source=../lib/check.sh
+            . "$EAC_ARCH_LIB/check.sh"
+            # shellcheck source=../lib/actions.sh
+            . "$EAC_ARCH_LIB/actions.sh"
+            cmd_fix "$@" ;;
         update)
             # shellcheck source=../lib/update.sh
             . "$EAC_ARCH_LIB/update.sh"

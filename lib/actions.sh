@@ -260,6 +260,21 @@ act_run() {
     act_journal run "$undo" "$@"
 }
 
+act_remove() {
+    # act_remove </path>: remove a file that setup created (saved first).
+    local copy
+    if [ ! -e "$(sysfile "$1")" ]; then
+        return 0
+    fi
+    if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
+        _act_dry "remove $1"
+        return 0
+    fi
+    copy=$(_act_save_or_die "$1") || exit 1
+    rm -f -- "$(sysfile "$1")"
+    act_journal remove "$1" "$copy"
+}
+
 act_file_exists() {
     # act_file_exists </path>: the file exists, or (dry run) an earlier step
     # of this run would have created it. Keeps later decisions of a dry run

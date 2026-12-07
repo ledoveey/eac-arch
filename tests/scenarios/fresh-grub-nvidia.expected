@@ -12,6 +12,7 @@ ok	platform	tpm.sha256
 ok	platform	iommu.on
 ok	gpu	nvidia.turing
 change	gpu	nvidia.dkms
+info	gpu	fix.fortnite-nvidia
 info	crypto	luks.root
 root	crypto	luks.tpm-unknown
 change	boot	esp.move

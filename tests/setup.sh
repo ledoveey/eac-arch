@@ -887,6 +887,108 @@ rc=$(run_setup "$d" "")
 check_eq "finish with Secure Boot off: rc" 6 "$rc"
 check_true "finish with Secure Boot off: never claims Secure Boot" test -z "$(grep 'boots with Secure Boot' "$d/log" || true)"
 
+# --- 22. Game fix: Fortnite on NVIDIA ---------------------------------------------
+FIXF=/home/user/.config/environment.d/eac-arch-vkd3d.conf
+finish_ready() {
+    phase2_extras
+    fx_file /var/lib/eac-arch/state "phase=2-done"
+    fx_efivar_u8 SecureBoot "$FX_GLOBAL" 1
+    fx_efivar_u8 SetupMode "$FX_GLOBAL" 0
+    fx_efivar_blob db "$FX_SECURITY" "Database Key / Microsoft UEFI CA 2023 / CachyOS EAC CA"
+}
+# Offered at the end of setup, for the user who ran sudo, owned by them.
+d="$tmp/fix-finish"
+before=$fail
+build "$d" laptop-sdboot-hybrid finish_ready
+rc=$(SUDO_USER=user run_setup "$d" "y")
+check_eq "fix finish: rc" 0 "$rc"
+check_true "fix finish: offered" grep -q 'Apply the Fortnite workaround for NVIDIA?' "$d/log"
+check_eq "fix finish: file content" "VKD3D_DISABLE_EXTENSIONS=VK_NV_raw_access_chains" "$(grep -v '^#' "$d/root$FIXF" 2>/dev/null)"
+check_eq "fix finish: every created path is given to the user" "chown user: /home/user/.config
+chown user: /home/user/.config/environment.d
+chown user: $FIXF" "$(grep '^chown' "$d/commands" 2>/dev/null)"
+check_true "fix finish: nothing in root's home" test ! -e "$d/root/root"
+check_true "fix finish: says it needs a new login" grep -q 'after you log out and back in' "$d/log"
+show_log_on_fail "$before" "$d"
+# check sees it as applied.
+rc=0
+EAC_ARCH_SYSROOT="$d/root" EAC_ARCH_FIXTURES="$d/cmd" EAC_ARCH_UID=1000 NO_COLOR=1 \
+    "$bin" check --porcelain > "$d/check" 2>&1 || rc=$?
+check_true "fix finish: check reports it applied" grep -qP '^ok\tgpu\tfix.fortnite-nvidia$' "$d/check"
+# Rollback of phase 2 removes it.
+(
+    FX_ROOT=$d/root
+    fx_efivar_u8 SecureBoot "$FX_GLOBAL" 1
+)
+rc=$(run_rollback "$d" rollback)
+check_eq "fix rollback: rc" 0 "$rc"
+check_true "fix rollback: file removed" test ! -e "$d/root$FIXF"
+
+# Declined, run as root without sudo, and without NVIDIA: nothing written.
+d="$tmp/fix-declined"
+build "$d" laptop-sdboot-hybrid finish_ready
+rc=$(SUDO_USER=user run_setup "$d" "n")
+check_eq "fix declined: setup still completes" 0 "$rc"
+check_true "fix declined: no file" test ! -e "$d/root$FIXF"
+d="$tmp/fix-root"
+build "$d" laptop-sdboot-hybrid finish_ready
+rc=$(SUDO_USER='' run_setup "$d" "y")
+check_eq "fix as plain root: setup completes" 0 "$rc"
+check_true "fix as plain root: not offered" test -z "$(grep 'Fortnite' "$d/log" || true)"
+check_true "fix as plain root: nothing in root's home" test ! -e "$d/root/root"
+no_nvidia() {
+    finish_ready
+    rm -rf "$FX_ROOT/sys/bus/pci/devices/0000:01:00.0"
+}
+d="$tmp/fix-amd"
+build "$d" laptop-sdboot-hybrid no_nvidia
+rc=$(SUDO_USER=user run_setup "$d" "" --dry-run)
+check_eq "fix without NVIDIA: dry-run rc" 0 "$rc"
+check_true "fix without NVIDIA: not offered" test -z "$(grep 'Fortnite' "$d/log" || true)"
+d="$tmp/fix-dry"
+build "$d" laptop-sdboot-hybrid finish_ready
+rc=$(SUDO_USER=user run_setup "$d" "" --dry-run)
+check_true "fix dry-run with NVIDIA: shows the file" grep -q "create $FIXF" "$d/log"
+check_true "fix dry-run with NVIDIA: writes nothing" test ! -e "$d/root$FIXF"
+
+# The fix command.
+run_fix() {
+    # run_fix <dir> [args...]: sudo eac-arch fix ... by "user".
+    local dir=$1 rc=0
+    shift
+    SUDO_USER=user EAC_ARCH_SYSROOT="$dir/root" EAC_ARCH_FIXTURES="$dir/cmd" EAC_ARCH_UID=0 \
+        EAC_ARCH_CMD_LOG="$dir/commands" NO_COLOR=1 "$bin" "$@" > "$dir/log" 2>&1 < /dev/null || rc=$?
+    printf '%s' "$rc"
+}
+d="$tmp/fix-cmd"
+build "$d" laptop-sdboot-hybrid phase2_extras
+check_eq "fix list: missing" "fortnite-nvidia	missing	(for user)" "$(run_fix "$d" fix list >/dev/null; cat "$d/log")"
+rc=$(run_fix "$d" fix apply fortnite-nvidia -y)
+check_eq "fix apply: rc" 0 "$rc"
+check_true "fix apply: file written" test -f "$d/root$FIXF"
+check_true "fix apply: journaled" grep -qP "\tfix\twrite\t${FIXF//\//\\/}\t-$" "$d/root/var/lib/eac-arch/journal"
+rc=$(run_fix "$d" fix apply fortnite-nvidia -y)
+check_eq "fix apply again: rc" 0 "$rc"
+check_true "fix apply again: already applied" grep -q 'Already applied' "$d/log"
+rc=$(run_fix "$d" fix remove fortnite-nvidia)
+check_eq "fix remove: rc" 0 "$rc"
+check_true "fix remove: file gone" test ! -e "$d/root$FIXF"
+rc=0
+SUDO_USER=user EAC_ARCH_SYSROOT="$d/root" EAC_ARCH_FIXTURES="$d/cmd" EAC_ARCH_UID=1000 NO_COLOR=1 \
+    "$bin" fix apply fortnite-nvidia -y > "$d/log" 2>&1 || rc=$?
+check_eq "fix apply without sudo: refused" 1 "$rc"
+# A file that eac-arch did not write is never removed; an existing setting is never overridden.
+mkdir -p "$d/root/home/user/.config/environment.d"
+printf 'VKD3D_DISABLE_EXTENSIONS=VK_EXT_example\n' > "$d/root$FIXF"
+rc=$(run_fix "$d" fix remove fortnite-nvidia)
+check_eq "fix remove foreign file: refused" 1 "$rc"
+check_true "fix remove foreign file: kept" test -f "$d/root$FIXF"
+rm -f "$d/root$FIXF"
+printf 'VKD3D_DISABLE_EXTENSIONS=VK_EXT_example\n' > "$d/root/home/user/.config/environment.d/50-mine.conf"
+rc=$(run_fix "$d" fix apply fortnite-nvidia -y)
+check_eq "fix apply over an existing setting: refused" 1 "$rc"
+check_true "fix apply over an existing setting: nothing written" test ! -e "$d/root$FIXF"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

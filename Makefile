@@ -36,6 +36,7 @@ install:
 	install -m644 share/quirks/*.conf $(SHAREDIR)/quirks/
 	install -Dm644 README.md $(DOCDIR)/README.md
 	install -Dm644 CHANGELOG.md $(DOCDIR)/CHANGELOG.md
+	install -Dm644 docs/known-issues.md $(DOCDIR)/known-issues.md
 	install -Dm644 LICENSE $(LICENSEDIR)/LICENSE
 
 uninstall:

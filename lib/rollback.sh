@@ -43,8 +43,9 @@ Undoes the newest setup phase from the journal in /var/lib/eac-arch; run it
 again for the phase before. Asks once per run. Needs root, except with
 --dry-run.
 
-  after phase 2   your normal kernels are removed from sbctl's signing list;
-                  the enrolled keys stay (restore factory keys in the firmware)
+  after phase 2   your normal kernels are removed from sbctl's signing list and
+                  game fixes are removed; the enrolled keys stay (restore factory
+                  keys in the firmware)
   after phase 1   boot entries, systemd-boot, the EAC packages, the pacman
                   changes and the ESP move are undone; needs Secure Boot off
 
@@ -101,9 +102,12 @@ rb_load() {
             esac
             continue
         fi
-        if [ "${f[1]:-}" != "$phase" ]; then
-            continue
-        fi
+        # Undoing phase 2 also undoes what the final run and `eac-arch fix`
+        # added after it (game fixes).
+        case "$phase:${f[1]:-}" in
+            "$phase:$phase"|phase2:finish|phase2:fix) ;;
+            *) continue ;;
+        esac
         recs+=("$n"$'\t'"$line")
         if [ "${f[2]}" = run ]; then
             if [ "$(rb_unquote "${f[4]:-}")" = umount ]; then
@@ -182,21 +186,6 @@ act_restore() {
     rm -rf -- "$(sysfile "$1")"
     cp -a -- "$(sysfile "$2")" "$(sysfile "$1")"
     act_journal restore "$1" "$2"
-}
-
-act_remove() {
-    # act_remove </path>: remove a file that setup created (saved first).
-    local copy
-    if [ ! -e "$(sysfile "$1")" ]; then
-        return 0
-    fi
-    if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
-        _act_dry "remove $1"
-        return 0
-    fi
-    copy=$(_act_save_or_die "$1") || exit 1
-    rm -f -- "$(sysfile "$1")"
-    act_journal remove "$1" "$copy"
 }
 
 act_rmdir() {
