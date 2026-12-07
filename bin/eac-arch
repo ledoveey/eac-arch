@@ -26,7 +26,7 @@ Usage: eac-arch [options] <command>
 
 Commands:
   check      Read-only report: is this machine ready for EAC Linux v2?
-  setup      Migrate to the EAC boot (phase 1, then resumes after reboots)
+  setup      Migrate to the EAC boot (run again after each reboot; it resumes)
   update     Update Arch and the EAC packages in one transaction
   rollback   Undo setup, phase by phase
   status     Show progress of a running setup
@@ -38,8 +38,7 @@ Options:
   -V, --version   Show version
 
 Status: experimental. `check` and `--dry-run setup` change nothing; `setup`
-phase 1 changes your boot chain (Secure Boot keys only in phase 2, not yet
-implemented).
+changes your boot chain and Secure Boot keys.
 EOF
 }
 

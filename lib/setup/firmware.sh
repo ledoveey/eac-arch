@@ -48,7 +48,7 @@ firmware_steps() {
     _step "Make \"Linux Boot Manager\" the first boot option, if the firmware did not keep it first."
     _step "Save and exit. Boot Linux normally (not the EAC entry) and run: sudo eac-arch setup"
     printf '\nIf Linux no longer boots: turn Secure Boot off again in the firmware; nothing else changed.\n'
-    printf 'Clearing the keys also clears dbx (revoked signatures); phase 2 tells you how to restore it.\n'
+    printf 'Clearing the keys also clears dbx (revoked signatures); setup tells you how to restore it at the end.\n'
     if [ "$(quirk_get setupmode_after_reset)" = yes ]; then
         printf 'This firmware updates its Setup Mode state only after a reset; that is expected.\n'
     fi

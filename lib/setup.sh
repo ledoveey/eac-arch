@@ -1,25 +1,26 @@
 # shellcheck shell=bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# `eac-arch setup`, phase 1: everything up to the firmware visit.
+# `eac-arch setup`: the migration, in three runs with a reboot in between.
+# Each run resumes from $EAC_ARCH_STATE_DIR/state.
 #
-#   1. detect (the same detectors as check) and refuse unsupported machines
-#   2. show the plan, ask once
-#   3. backups
-#   4. separate pacman config with [cachyos], CachyOS key, database sync,
-#      version pins (stop here if CachyOS has not caught up with Arch)
-#   5. ESP at /boot
-#   6. EAC packages (and NVIDIA replacements) in one full-upgrade transaction
-#   7. CachyOS-signed systemd-boot, EAC entry, normal entries, loader.conf
-#   8. static verification
-#   9. firmware instructions
+# Phase 1 (before the firmware visit):
+#   detect (the same detectors as check), refuse unsupported machines, show
+#   the plan, ask once; backups; separate pacman config with [cachyos], the
+#   CachyOS key, database sync and version pins (stop if CachyOS has not
+#   caught up with Arch); ESP at /boot; EAC packages in one full-upgrade
+#   transaction; CachyOS-signed systemd-boot, EAC entry, normal entries,
+#   loader.conf; static verification; firmware instructions.
+# Firmware visit (you): clear the Secure Boot keys and enable Secure Boot.
+# Phase 2 (booted via systemd-boot, firmware in Setup Mode): your own keys
+#   + Microsoft + the CachyOS EAC CA, normal kernels signed, verification.
+# Finish (after a reboot into the normal kernel): Secure Boot enforced.
 #
 # Every change goes through lib/actions.sh (dry-run, journal, backups).
-# Phase 2 (key enrollment after the firmware visit) is not implemented yet.
 #
-# Exit codes: 0 phase 1 done, 1 error, 2 usage, 3 not implemented (phase 2),
-# 4 declined, 5 verification failed, 20 unsupported machine,
-# 21 waiting for CachyOS (version pins do not match yet).
+# Exit codes: 0 done (this run), 1 error, 2 usage, 4 declined,
+# 5 verification failed, 6 waiting for you (firmware visit or reboot),
+# 20 unsupported machine, 21 waiting for CachyOS (version pins do not match).
 
 # shellcheck source=check.sh
 . "$EAC_ARCH_LIB/check.sh"
@@ -33,20 +34,29 @@
 . "$EAC_ARCH_LIB/setup/bootloader.sh"
 # shellcheck source=setup/firmware.sh
 . "$EAC_ARCH_LIB/setup/firmware.sh"
+# shellcheck source=setup/keys.sh
+. "$EAC_ARCH_LIB/setup/keys.sh"
 
 setup_usage() {
     cat <<'EOF'
 Usage: eac-arch [--dry-run] setup
 
-Phase 1 of the migration to the EAC boot: backups, a separate pacman config
-with [cachyos], the EAC packages, the CachyOS-signed systemd-boot with a
-CachyOS (EAC) boot entry, a static verification, and the steps for the
-firmware visit. Asks once, then runs. Needs root, except with --dry-run.
+Migrates to the EAC boot in three runs; each run continues where the last
+one stopped. Needs root, except with --dry-run.
 
-Journal and backups: /var/lib/eac-arch (used by rollback later).
+  1st run   backups, a separate pacman config with [cachyos], the EAC
+            packages, the CachyOS-signed systemd-boot with a CachyOS (EAC)
+            boot entry, verification, steps for the firmware visit
+  firmware  you clear the Secure Boot keys and enable Secure Boot
+  2nd run   enrolls your keys + Microsoft + the CachyOS EAC CA, signs your
+            normal kernel, verifies
+  3rd run   after a reboot: confirms Secure Boot is enforced
 
-Exit codes: 0 done, 4 declined, 5 verification failed, 20 unsupported,
-21 waiting for CachyOS to rebuild against the current Arch packages.
+Each run asks once, then runs. Journal and backups: /var/lib/eac-arch.
+
+Exit codes: 0 done, 4 declined, 5 verification failed, 6 waiting for you
+(firmware visit or reboot), 20 unsupported, 21 waiting for CachyOS to rebuild
+against the current Arch packages.
 EOF
 }
 
@@ -131,6 +141,32 @@ _efi_guid_for() {
     esac
 }
 
+setup_need_root() {
+    if is_root; then
+        return 0
+    fi
+    if [ "$EAC_ARCH_DRY_RUN" -eq 0 ]; then
+        err "setup changes the boot chain and needs root: sudo eac-arch setup"
+        msg "To see the plan without changing anything: eac-arch --dry-run setup"
+        return 1
+    fi
+    warn "Not root: some files cannot be read, so the plan may be incomplete"
+}
+
+setup_refuse_blockers() {
+    if [ "$(count_level blocker)" -gt 0 ]; then
+        render_human "${CHECK_AREAS[@]}"
+        err "setup refuses to run on this machine (see [STOP] above)."
+        return 20
+    fi
+    if [ "$EAC_ARCH_DRY_RUN" -eq 0 ]; then
+        if [ "$(count_level root)" -gt 0 ]; then
+            err "some checks could not run although setup runs as root; see eac-arch check"
+            return 1
+        fi
+    fi
+}
+
 cmd_setup() {
     local phase
     while [ $# -gt 0 ]; do
@@ -141,44 +177,39 @@ cmd_setup() {
         esac
         shift
     done
-
-    phase=$(state_get phase)
-    case "$phase" in
-        1-done)
-            msg "Phase 1 is done. Phase 2 (key enrollment after the firmware visit) is not implemented yet."
-            msg "The firmware steps are in $EAC_ARCH_STATE_DIR/firmware-steps.txt."
-            return 3 ;;
-    esac
-
-    if ! is_root; then
-        if [ "$EAC_ARCH_DRY_RUN" -eq 0 ]; then
-            err "setup changes the boot chain and needs root: sudo eac-arch setup"
-            msg "To see the plan without changing anything: eac-arch --dry-run setup"
-            return 1
-        fi
-        warn "Not root: some files cannot be read, so the plan may be incomplete"
+    if ! setup_need_root; then
+        return 1
     fi
-
     trap syncdb_cleanup EXIT
-    info "eac-arch setup, phase 1"
     if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
         info "Dry run: shows every change, changes nothing"
     fi
+
+    # Resumes where the last run stopped.
+    phase=$(state_get phase)
+    case "$phase" in
+        ''|1-running) setup_phase1 ;;
+        1-done|2-running) setup_phase2 ;;
+        2-done) setup_finish ;;
+        complete)
+            ok "Setup is complete."
+            setup_eac_hint ;;
+        *) die "unknown setup state '$phase' in $EAC_ARCH_STATE_DIR/state" 1 ;;
+    esac
+}
+
+setup_phase1() {
+    local rc=0
+    info "eac-arch setup, phase 1"
     setup_detect
 
     if [ "$EAC_ARCH_STATE" = set-up ]; then
         ok "The EAC boot is already set up; nothing to do."
         return 0
     fi
-    if [ "$(count_level blocker)" -gt 0 ]; then
-        render_human "${CHECK_AREAS[@]}"
-        err "setup refuses to run on this machine (see [STOP] above)."
-        return 20
-    fi
-    if [ "$EAC_ARCH_DRY_RUN" -eq 0 ]; then
-        if [ "$(count_level root)" -gt 0 ]; then
-            die "some checks could not run although setup runs as root; see eac-arch check" 1
-        fi
+    setup_refuse_blockers || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        return "$rc"
     fi
     setup_pacman_preflight
     setup_esp_preflight
@@ -226,7 +257,68 @@ cmd_setup() {
         ok "Phase 1 done."
     fi
     setup_firmware_guide
-    printf '\n%s\n' "$(_c '1;33' 'Phase 2 (key enrollment) is not implemented yet. Until it is, wait with the firmware visit,')"
-    printf '%s\n' "$(_c '1;33' 'or follow the CachyOS wiki (Easy Anti-Cheat) for the enrollment by hand.')"
-    return 0
+}
+
+setup_phase2() {
+    local rc=0
+    info "eac-arch setup, phase 2: Secure Boot keys"
+    setup_detect
+    setup_refuse_blockers || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        return "$rc"
+    fi
+    setup_keys_preflight
+    setup_keys_plan
+    printf '\nAfterwards, with Secure Boot enabled, only signed boot files run: your signed normal\n'
+    printf 'kernel, the CachyOS EAC kernel and systemd-boot. Unsigned loaders (an old GRUB) need\n'
+    printf 'Secure Boot off.\n'
+    if [ "$EAC_ARCH_DRY_RUN" -eq 0 ]; then
+        if ! confirm "Enroll the keys now?" enroll; then
+            msg "Nothing was changed."
+            return 4
+        fi
+    fi
+
+    act_begin phase2
+    act_state phase 2-running
+    setup_keys
+    if ! setup_keys_verify; then
+        err "Verification failed: do not reboot with Secure Boot enabled (turn it off in the firmware first)."
+        msg "Journal: $EAC_ARCH_STATE_DIR/journal; backups: $ACT_BACKUP_DIR"
+        return 5
+    fi
+    act_state phase 2-done
+    act_note "phase 2 done"
+    if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
+        ok "Dry run finished: this is the full plan of phase 2; nothing was changed."
+    else
+        ok "Phase 2 done."
+    fi
+    printf '\nNext: reboot into your normal kernel (the default entry). If Secure Boot is not\n'
+    printf 'enabled yet, enable it in the firmware on the way. Then run once more:\n'
+    printf '  sudo eac-arch setup\n'
+    printf 'If the normal kernel does not boot: turn Secure Boot off in the firmware and run\n'
+    printf 'eac-arch check.\n'
+}
+
+setup_finish() {
+    info "eac-arch setup: checking the normal boot with Secure Boot"
+    setup_detect
+    if ! setup_finish_check; then
+        err "Not finished yet; fix the items above and run setup again."
+        return 6
+    fi
+    act_begin finish
+    act_state phase complete
+    act_note "setup complete"
+    if [ "$(efivar_size dbx "$EFI_IMAGE_SECURITY_GUID")" -eq 0 ]; then
+        warn "dbx (revoked signatures) is empty after clearing the keys. Restore it: fwupdmgr refresh && fwupdmgr update"
+    fi
+    ok "Setup is complete. Your normal kernel stays the default boot entry."
+    setup_eac_hint
+}
+
+setup_eac_hint() {
+    printf 'To play: boot the EAC kernel for one boot, by choosing "CachyOS (EAC)" in the boot\n'
+    printf 'menu or with: systemctl reboot --boot-loader-entry=cachyos-eac.conf\n'
 }
