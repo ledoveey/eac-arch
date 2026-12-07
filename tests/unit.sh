@@ -202,6 +202,39 @@ t "actions: dry-run changes nothing" actions_dry_run
 t "actions: journal and backups" actions_real
 rm -rf "$act_root"
 
+# actions: files below /sys are read, not copied with cp (efivarfs rejects
+# cp's lseek); a failed copy is reported.
+save_root=$(mktemp -d)
+sys_backup_without_cp() (
+    EAC_ARCH_SYSROOT=$save_root
+    ACT_BACKUP_DIR=/bk
+    mkdir -p "$save_root/sys/firmware/efi/efivars" "$save_root/etc"
+    printf 'abcd' > "$save_root/sys/firmware/efi/efivars/db-x"
+    printf 'x' > "$save_root/etc/y"
+    cp() { return 1; }
+    [ "$(_act_save /sys/firmware/efi/efivars/db-x)" = /bk/sys/firmware/efi/efivars/db-x ] || return 1
+    [ "$(cat "$save_root/bk/sys/firmware/efi/efivars/db-x")" = abcd ] || return 1
+    if _act_save /etc/y >/dev/null; then return 1; fi
+)
+t "actions: /sys files saved without cp, cp failures reported" sys_backup_without_cp
+rm -rf "$save_root"
+
+# syncdb: a newer database extracted after an older one replaces it
+db_root=$(mktemp -d)
+syncdb_reextract() (
+    mkdir -p "$db_root/a/pkg-1-1" "$db_root/b/pkg-2-1"
+    printf '%%NAME%%\npkg\n\n%%VERSION%%\n1-1\n' > "$db_root/a/pkg-1-1/desc"
+    printf '%%NAME%%\npkg\n\n%%VERSION%%\n2-1\n' > "$db_root/b/pkg-2-1/desc"
+    (cd "$db_root/a" && bsdtar -czf "$db_root/old.db" pkg-1-1)
+    (cd "$db_root/b" && bsdtar -czf "$db_root/new.db" pkg-2-1)
+    SYNCDB_TMP=$db_root/tmp
+    _syncdb_extract extra "$db_root/old.db" || return 1
+    _syncdb_extract extra "$db_root/new.db" || return 1
+    [ "$(syncdb_version extra pkg)" = 2-1 ] || return 1
+)
+t "syncdb: re-extracting replaces the old database" syncdb_reextract
+rm -rf "$db_root"
+
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

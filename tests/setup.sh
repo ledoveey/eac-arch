@@ -66,6 +66,36 @@ as_root_machine() {
     printf 'gpg: error reading key: No public key\n' | fx_cmd 2 pacman-key --list-keys "$KEY"
 }
 
+PCONF=/var/lib/eac-arch/checkdb/pacman.conf
+PDB=/var/lib/eac-arch/checkdb
+
+pins_fixtures() {
+    # What `pacman -Si` reports from the private databases, generated from
+    # the scenario's sync database fixtures. Fixtures that a test wrote
+    # itself are kept.
+    local d repo name ver deps base
+    base="$FX_CMD/$(_fixture_name pacman --config "$PCONF" --dbpath "$PDB" -Sy)"
+    if [ ! -e "$base.out" ]; then
+        printf '' | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Sy
+    fi
+    for d in "$FX_CMD"/syncdb/*/*/; do
+        if [ ! -f "$d/desc" ]; then
+            continue
+        fi
+        repo=$(basename "$(dirname "$d")")
+        name=$(sed -n '/^%NAME%$/{n;p;q}' "$d/desc")
+        ver=$(sed -n '/^%VERSION%$/{n;p;q}' "$d/desc")
+        deps=$(awk '$0 == "%DEPENDS%" { on = 1; next } /^$/ { on = 0 } on { printf "%s  ", $0 }' "$d/desc")
+        base="$FX_CMD/$(_fixture_name pacman --config "$PCONF" --dbpath "$PDB" -Si "$repo/$name")"
+        if [ -e "$base.out" ]; then
+            continue
+        fi
+        printf 'Repository      : %s\nName            : %s\nVersion         : %s\nDepends On      : %s\n' \
+            "$repo" "$name" "$ver" "${deps:-None}" \
+            | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Si "$repo/$name"
+    done
+}
+
 build() {
     # build <dir> <scenario> [extra function]
     local dir=$1
@@ -77,6 +107,7 @@ build() {
         if [ -n "${3:-}" ]; then
             "$3"
         fi
+        pins_fixtures
         printf '%s\n' "$FX_UID" > "$dir/uid"
     )
 }
@@ -143,11 +174,10 @@ check_eq "grub: fstab moved to /boot" "UUID=$FX_ZERO_UUID / ext4 rw 0 1
 UUID=0000-0000 /boot vfat rw,umask=0077 0 2" "$(cat "$r/etc/fstab")"
 check_eq "grub: commands, in order" "pacman-key --recv-keys $KEY --keyserver hkps://keyserver.ubuntu.com
 pacman-key --lsign-key $KEY
-pacman --config /etc/eac-arch/pacman.conf -Sy
 umount /boot/efi
 systemctl daemon-reload
 mount /boot
-pacman --config /etc/eac-arch/pacman.conf -Su --needed linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open nvidia-open
+pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open nvidia-open
 bootctl install" "$(cat "$d/commands" 2>/dev/null)"
 check_true "grub: system pacman.conf has the IgnorePkg block" \
     grep -qx 'IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx systemd-boot-cachyos-signed cachyos-eac-signing-key' "$r/etc/pacman.conf"
@@ -546,8 +576,8 @@ run_cmd() {
         EAC_ARCH_CMD_LOG="$dir/commands" NO_COLOR=1 "$bin" "$@" > "$dir/log" 2>&1 < /dev/null || rc=$?
     printf '%s' "$rc"
 }
-CONF=/etc/eac-arch/pacman.conf
-CHECKDB=/var/lib/eac-arch/checkdb
+CONF=$PCONF
+CHECKDB=$PDB
 update_repo() {
     # update_repo <nvidia-utils version in [extra]>: what pacman -Si reports
     # from the private databases.
@@ -566,7 +596,7 @@ installed_machine() {
     phase2_extras
     fx_file /var/lib/eac-arch/state "phase=complete"
     fx_file /boot/EFI/systemd/systemd-bootx64.efi "placeholder systemd-boot signed by the CachyOS EAC CA"
-    fx_file "$CONF" "[options]"
+    fx_file /etc/eac-arch/pacman.conf "[options]"
     fx_file /boot/loader/entries/cachyos-eac.conf "title   CachyOS (EAC)
 linux   /vmlinuz-linux-cachyos-eac
 initrd  /initramfs-linux-cachyos-eac.img
@@ -588,7 +618,7 @@ rc=$(run_cmd "$d" update)
 check_eq "update: rc" 0 "$rc"
 check_eq "update: one transaction, nothing else" "pacman --config /etc/eac-arch/pacman.conf -Syu" "$(cat "$d/commands")"
 check_true "update: new systemd-boot copied to the ESP" cmp -s "$d/root$SIGNED" "$d/root/boot/EFI/systemd/systemd-bootx64.efi"
-check_true "update: config regenerated with [cachyos] last" grep -qx '\[cachyos\]' "$d/root$CONF"
+check_true "update: config regenerated with [cachyos] last" grep -qx '\[cachyos\]' "$d/root/etc/eac-arch/pacman.conf"
 check_true "update: private database path links the local db" test -L "$d/root$CHECKDB/local"
 show_log_on_fail "$before" "$d"
 
@@ -651,6 +681,44 @@ rc=$(run_setup "$d" setup)
 check_eq "ucode unknown vendor: every image present is listed" "initrd  /intel-ucode.img
 initrd  /initramfs-linux-cachyos-eac.img" "$(grep '^initrd' "$d/root/boot/loader/entries/cachyos-eac.conf")"
 check_eq "ucode unknown vendor: rc" 0 "$rc"
+
+# --- 17. Pins and backups after the first real run ----------------------------
+# Arch is ahead (laptop: nvidia-utils newer than the pin): wait for CachyOS,
+# and the system's databases are never synced.
+d="$tmp/pins-ahead"
+build "$d" laptop-sdboot-hybrid
+printf 'UUID=0000-0000 /boot vfat rw 0 2\n' > "$d/root/etc/fstab"
+rc=$(run_setup "$d" setup)
+check_eq "pins ahead: rc" 21 "$rc"
+check_true "pins ahead: says Arch is ahead" grep -q 'Arch is ahead' "$d/log"
+check_true "pins ahead: system databases not synced" test -z "$(grep -e '-Sy' "$d/commands" 2>/dev/null || true)"
+# shellcheck disable=SC2016
+check_true "pins ahead: private config has the CachyOS server" grep -q '^Server = https://mirror.cachyos.org/repo/\$arch/\$repo$' "$d/root$PCONF"
+check_true "pins ahead: private database path links the local db" test -L "$d/root$PDB/local"
+# Arch is behind (mirror lags): say so, not "wait for CachyOS".
+arch_behind() {
+    laptop_pins_match
+    rm -rf "$FX_CMD/syncdb/extra"
+    fx_syncdb extra nvidia-utils 620.73.04-1
+}
+d="$tmp/pins-behind"
+build "$d" laptop-sdboot-hybrid arch_behind
+rc=$(run_setup "$d" setup)
+check_eq "pins behind: rc" 21 "$rc"
+check_true "pins behind: says Arch is behind" grep -q 'Arch is behind' "$d/log"
+check_true "pins behind: names the versions" grep -q 'needs nvidia-utils=620.85.02, but \[extra\] has 620.73.04-1' "$d/log"
+check_true "pins behind: no CachyOS rebuild message" test -z "$(grep 'CachyOS has not rebuilt' "$d/log" || true)"
+# A backup that fails stops setup before anything else changes.
+d="$tmp/backup-fails"
+build "$d" fresh-grub-nvidia fresh_grub_root
+cp "$d/root/etc/pacman.conf" "$tmp/pacman.conf.orig"
+chmod 000 "$d/root/etc/default/grub"
+rc=$(run_setup "$d" setup)
+chmod 644 "$d/root/etc/default/grub"
+check_eq "backup fails: rc" 1 "$rc"
+check_true "backup fails: says which" grep -q 'could not back up /etc/default/grub' "$d/log"
+check_true "backup fails: nothing run" test ! -e "$d/commands"
+check_true "backup fails: pacman.conf unchanged" cmp -s "$tmp/pacman.conf.orig" "$d/root/etc/pacman.conf"
 
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
