@@ -108,6 +108,11 @@ EOF
     setup_package_list
     cat <<EOF
   4. Upgrade the system and install: ${SETUP_PACKAGES[*]}
+EOF
+    if [ "${#SETUP_REPLACED[@]}" -gt 0 ]; then
+        printf '     replacing %s in the same transaction (pacman asks; answer y)\n' "${SETUP_REPLACED[*]}"
+    fi
+    cat <<EOF
   5. Install the CachyOS-signed systemd-boot and the boot entry
      "CachyOS (EAC)". Your normal kernel stays the default entry.
   6. Verify, then show the steps for the firmware visit.

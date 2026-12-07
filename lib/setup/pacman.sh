@@ -23,6 +23,7 @@ EAC_IGNORE_PKGS="linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-e
 EAC_MARK_BEGIN="# eac-arch: begin (EAC packages come from [cachyos] via eac-arch update)"
 EAC_MARK_END="# eac-arch: end"
 SETUP_PACKAGES=()
+SETUP_REPLACED=()
 
 pacman_strip_block() {
     # pacman_strip_block <conf text>: the text without the eac-arch block.
@@ -230,29 +231,49 @@ pins_explain() {
 }
 
 setup_package_list() {
-    # Fills SETUP_PACKAGES: EAC packages, Arch tools, NVIDIA replacements.
-    local k
+    # Fills SETUP_PACKAGES (EAC packages, Arch tools, NVIDIA replacements)
+    # and SETUP_REPLACED (installed NVIDIA packages they replace).
+    local k p
     SETUP_PACKAGES=(linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools)
+    SETUP_REPLACED=()
     if [ -n "${GPU_EAC_MODULE:-}" ]; then
         SETUP_PACKAGES+=("$GPU_EAC_MODULE")
     fi
     # The EAC NVIDIA module conflicts with nvidia-open-dkms (NVIDIA-MODULE);
     # Turing and newer also need the open modules instead of the closed ones.
     # Replace them with precompiled open modules for linux / linux-lts.
-    if pkg_installed nvidia-open-dkms || pkg_installed nvidia || pkg_installed nvidia-lts; then
-        if [ "${GPU_NVIDIA_GEN:-}" = turing+ ]; then
-            for k in $(pkg_kernels); do
-                case "$k" in
-                    linux) SETUP_PACKAGES+=(nvidia-open) ;;
-                    linux-lts) SETUP_PACKAGES+=(nvidia-open-lts) ;;
-                esac
-            done
-        fi
+    if [ "${GPU_NVIDIA_GEN:-}" != turing+ ]; then
+        return 0
     fi
+    for p in nvidia-open-dkms nvidia-dkms nvidia nvidia-lts; do
+        if pkg_installed "$p"; then
+            SETUP_REPLACED+=("$p")
+        fi
+    done
+    if [ "${#SETUP_REPLACED[@]}" -eq 0 ]; then
+        return 0
+    fi
+    for k in $(pkg_kernels); do
+        case "$k" in
+            linux) SETUP_PACKAGES+=(nvidia-open) ;;
+            linux-lts) SETUP_PACKAGES+=(nvidia-open-lts) ;;
+        esac
+    done
+}
+
+setup_ignore_args() {
+    # --ignore for each replaced package. Without it, -u makes the old
+    # package an upgrade target too, and pacman stops with "unresolvable
+    # package conflicts" instead of offering to remove it.
+    local p
+    for p in "${SETUP_REPLACED[@]}"; do
+        printf '%s\n' --ignore "$p"
+    done
 }
 
 setup_packages() {
     local p new="" undo=-
+    local -a ignore=()
     setup_package_list
     # Undo removes only packages this step added; replaced NVIDIA packages
     # need a manual swap back, so they are left out.
@@ -267,8 +288,12 @@ setup_packages() {
     if [ -n "$new" ]; then
         undo="pacman -Rns$new"
     fi
+    mapfile -t ignore < <(setup_ignore_args)
     info "Installing: ${SETUP_PACKAGES[*]}"
-    info "The whole system is upgraded in the same transaction (no partial upgrade). Pacman asks before replacing conflicting packages."
+    info "The whole system is upgraded in the same transaction (no partial upgrade)."
+    if [ "${#SETUP_REPLACED[@]}" -gt 0 ]; then
+        info "Replaced in the same transaction: ${SETUP_REPLACED[*]}. Pacman asks \"Remove ...? [y/N]\" for each: answer y. Answering n cancels the whole transaction; nothing changes."
+    fi
     act_run "$undo" \
-        pacman --config "$EAC_PACMAN_CONF" -Syu --needed "${SETUP_PACKAGES[@]}"
+        pacman --config "$EAC_PACMAN_CONF" -Syu --needed "${ignore[@]}" "${SETUP_PACKAGES[@]}"
 }
