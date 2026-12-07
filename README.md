@@ -4,15 +4,29 @@ Run games protected by **Easy Anti-Cheat Linux v2** on **plain Arch Linux**, usi
 signed EAC kernel and boot loader that CachyOS publishes, without turning your system
 into CachyOS.
 
-> **Status: experimental, work in progress, not yet tested on real hardware.**
-> `eac-arch check` is read-only and safe on any machine, and so is
-> `eac-arch --dry-run setup`. `eac-arch setup` changes your boot chain and Secure Boot keys.
-> `eac-arch rollback` undoes it phase by phase. Read [Disclaimer](#disclaimer).
+> **Status: experimental (0.1.0). The full migration has been done on one real machine**
+> (see [Tested](#tested)); every other path is covered only by tests on synthetic machines.
+> `eac-arch check`, `eac-arch status` and every `--dry-run` are read-only. `eac-arch setup`
+> changes your boot chain and Secure Boot keys; `eac-arch rollback` undoes it phase by
+> phase. Read [Disclaimer](#disclaimer).
+
+## Install
+
+Run it from a checkout, or install it (`/usr/bin/eac-arch`, libraries in
+`/usr/lib/eac-arch`; `PREFIX=/usr/local` works too):
+
+```sh
+git clone https://github.com/ledoveey/eac-arch.git && cd eac-arch
+sudo make install               # sudo make uninstall removes it again
+```
+
+The examples below use `bin/eac-arch` from the checkout; installed, it is `eac-arch`.
+Runtime needs: bash, coreutils, pacman, systemd (bootctl, systemctl), efibootmgr,
+util-linux, libarchive (bsdtar) and curl; setup installs sbctl, sbsigntools and tpm2-tools.
 
 ## Try the check
 
 ```sh
-git clone https://github.com/ledoveey/eac-arch.git && cd eac-arch
 bin/eac-arch check              # read-only; downloads package databases to a temp dir
 bin/eac-arch check --offline    # no network; uses local database copies, if any
 sudo bin/eac-arch check         # optional: also reads what only root can; never downloads as root
@@ -40,7 +54,9 @@ sudo bin/eac-arch setup         # asks once, then runs; run it again after each 
    CachyOS-signed systemd-boot, the `CachyOS (EAC)` entry (`loader/entries/cachyos-eac.conf`,
    same options as the CachyOS wiki), entries for your normal kernels, a static
    verification, and vendor-specific steps for the firmware visit.
-2. **Firmware visit** (you): clear the Secure Boot keys and enable Secure Boot.
+2. **Firmware visit** (you): clear the Secure Boot keys and enable Secure Boot. Some
+   firmware (seen on a Lenovo laptop) turns Secure Boot off again when the keys are
+   reset; setup reminds you to check it after the second run.
 3. **Second run** (type `enroll`). Needs a boot through systemd-boot with the firmware in
    Setup Mode (exit code `6` otherwise, with the firmware steps). `sbctl create-keys`,
    `sbctl enroll-keys --microsoft --custom` (plus `--firmware-builtin` where the firmware
@@ -48,8 +64,18 @@ sudo bin/eac-arch setup         # asks once, then runs; run it again after each 
    unified kernel image, then it checks db and the signatures. Without Setup Mode but with
    existing sbctl keys, it only appends the CachyOS EAC CA, as `eac-setup` does.
 4. **Third run**, after rebooting into your normal kernel: confirms Secure Boot is
-   enforced, and tells you how to boot the EAC entry once
-   (`systemctl reboot --boot-loader-entry=cachyos-eac.conf`).
+   enforced.
+
+## Play
+
+```sh
+bin/eac-arch play               # asks, then reboots once into "CachyOS (EAC)"; -y skips the question
+```
+
+The boot after that is your normal kernel again. `play` refuses (exit code `6`) until
+setup is complete, Secure Boot is enforced and systemd-boot lists the entry. You can also
+pick "CachyOS (EAC)" in the boot menu, or run
+`systemctl reboot --boot-loader-entry=cachyos-eac.conf` yourself.
 
 Every change is recorded in `/var/lib/eac-arch/journal`.
 
@@ -107,10 +133,10 @@ In priority order:
 |---|---|---|
 | `eac-arch check` | Read-only report and verdict: *ready*, *ready with changes* (listed), or *unsupported* (why). | – |
 | `eac-arch setup`, phase 1 | Asks every question, then: backups, `[cachyos]` via a separate pacman config, EAC packages, boot loader, EAC boot entry, static verification. Stops before any risky step if a check fails. | → firmware |
-| Firmware (you) | Vendor-specific instructions: clear the Secure Boot keys (Setup Mode) **and** enable Secure Boot in the same visit. | → Linux |
+| Firmware (you) | Vendor-specific instructions: clear the Secure Boot keys (Setup Mode) **and** enable Secure Boot in the same visit (check it again after phase 2 if your firmware turned it off). | → Linux |
 | Phase 2 (`setup` again) | Confirms the new boot loader is running, enrolls keys (yours + Microsoft + CachyOS EAC CA), signs your normal kernel/UKI, verifies. | 2 |
 | Normal boot check (`setup` again) | Secure Boot enforced, your usual kernel boots. Offers the EAC boot. | 3 |
-| EAC boot | Runs `eac-status` and reports. | – |
+| `eac-arch play` | Reboots once into the EAC entry. | on demand |
 
 Afterwards:
 
@@ -130,9 +156,11 @@ one boot, when you want to play.
 
 ## What it changes on your system
 
-- Adds the CachyOS signing key and `[cachyos]` **only in a temporary pacman config** used
-  by `eac-arch update`. `/etc/pacman.conf` gets an `IgnorePkg` line for the EAC packages
-  (they also exist, unsigned, in the AUR) and nothing else.
+- Adds the CachyOS packaging key to the pacman keyring (locally signed) and `[cachyos]`
+  **only to a separate pacman config**, `/etc/eac-arch/pacman.conf`, used by setup and
+  `eac-arch update`. `/etc/pacman.conf` gets an `IgnorePkg` block for the EAC packages (they
+  also exist, unsigned, in the AUR) and nothing else, so plain `pacman -Syu` and AUR helpers
+  keep working as before and leave the EAC packages alone.
 - Installs `linux-cachyos-eac`, `systemd-boot-cachyos-signed`, `cachyos-eac-signing-key`,
   and the matching EAC NVIDIA module if you have an NVIDIA GPU, plus `sbctl`,
   `sbsigntools` and `tpm2-tools` from Arch.
@@ -153,31 +181,40 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
   Your normal boot is unaffected.
 - **NVIDIA**: `nvidia-open-dkms` has to be replaced by a precompiled module
   (`nvidia-open` / `nvidia-open-lts`). Pre-Turing cards need the 580xx branch.
-- Supported boot loaders and disk layouts will be listed here once `check` exists and each
-  path has been tested on real hardware.
+- Only systemd-boot is used for the EAC boot, with the ESP mounted at `/boot`. A separate
+  `/boot` partition, XBOOTLDR, shim/MOK, dracut and non-x86_64 systems are refused.
 
-## Requirements (planned)
+## Tested
+
+The whole migration (check, setup phases 1 and 2, the final check, `play`) has been done on
+**one** machine: a Lenovo laptop with AMD CPU and AMD + NVIDIA hybrid graphics
+(`nvidia-open-dkms` replaced by `nvidia-open-lts`), LUKS root, ESP moved from `/boot/efi`
+to `/boot`, unified kernel image booted directly by the firmware before setup. In the EAC
+boot, the NVIDIA driver worked.
+
+Everything else (GRUB, an existing systemd-boot, Intel, other vendors' firmware steps,
+rollback, update) is covered by the test suite on synthetic machines only. Reports from
+other machines are welcome.
+
+## Requirements
 
 UEFI firmware with Secure Boot and TPM 2.0, an up-to-date Arch Linux, enough free space on
 the ESP for a second kernel and initramfs, a USB stick with the Arch ISO for rescue, and
 a backup.
 
-## CachyOS code
+## CachyOS packages
 
-`eac-arch` does **not** include CachyOS code. When `eac-setup` / `eac-status` are needed,
-the `cachyos-settings` package is downloaded at runtime, its signature is verified against
-the CachyOS packaging key (`882D CFE4 8E20 51D4 8E25 62AB F3B6 0748 8DB3 5A47`), its
-checksum is checked, and only the two scripts are used, unmodified. The package itself is
-never installed.
-
-Upstream: <https://github.com/CachyOS/CachyOS-Settings>. The package metadata of
-`cachyos-settings` 1:1.4.7-1 declares its license as `GPL-1.0-only`; refer to upstream
-for the authoritative terms.
+`eac-arch` neither includes nor runs CachyOS code. It installs CachyOS's signed packages
+from `[cachyos]` with pacman, which verifies them against the CachyOS packaging key
+(`882D CFE4 8E20 51D4 8E25 62AB F3B6 0748 8DB3 5A47`). The boot entry follows the
+[CachyOS wiki](https://wiki.cachyos.org/configuration/easy_anti_cheat/) and CachyOS's
+`eac-setup` (from <https://github.com/CachyOS/CachyOS-Settings>), which `eac-arch` does not
+use. To double-check an EAC boot, CachyOS's own `eac-status` script can be run by hand.
 
 ## Development
 
 ```sh
-make test        # lint (bash -n, shellcheck if installed), smoke, unit and scenario tests
+make test        # lint (bash -n, shellcheck if installed), smoke, unit, scenario and setup tests
 tests/check.sh fresh-grub-nvidia     # one scenario, with the human-readable report
 tests/check.sh --update              # rewrite expected outputs after an intended change
 ```
@@ -186,7 +223,8 @@ Scenario tests (`tests/scenarios/*.sh`) build synthetic machines at test time: s
 files go into a fake root (`EAC_ARCH_SYSROOT`), command output into a fixture directory
 (`EAC_ARCH_FIXTURES`), and the porcelain output must match the `.expected` file.
 
-Setup tests (`tests/setup.sh`) run phase 1 on the same synthetic machines. Files are
+Setup tests (`tests/setup.sh`, `make test-setup`) run setup, rollback, update, status and
+play on the same synthetic machines. Files are
 written into the fake root; commands that change the system (pacman, bootctl, mount) are
 only appended to a command log (`EAC_ARCH_CMD_LOG`) and never run. With a fake root and no
 command log, setup refuses to run any command. All changes go through `lib/actions.sh`,
@@ -195,7 +233,8 @@ which implements `--dry-run`, the backups and the journal.
 All detection code reads system files through `EAC_ARCH_SYSROOT` and command output
 through `EAC_ARCH_FIXTURES`, so the test suite runs without root against synthetic
 fixtures. Fixtures must never contain real identifiers (UUIDs, hostnames, keys, MAC or IP
-addresses, package lists); use obvious placeholders.
+addresses, package lists); use obvious placeholders. CI (`.github/workflows/test.yml`)
+runs `make test` in an Arch Linux container.
 
 ## Disclaimer
 
