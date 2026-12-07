@@ -56,6 +56,7 @@ as_root_machine() {
     # signature checks and the CachyOS key lookup.
     FX_UID=0
     rm -f "$FX_CMD/unreadable"
+    fx_dir /var/lib
     fx_file "$SIGNED" "placeholder systemd-boot signed by the CachyOS EAC CA"
     fx_file "$CA" "placeholder certificate"
     fx_sparse /boot/vmlinuz-linux-cachyos-eac 16M
@@ -382,6 +383,157 @@ printf 'setup\n' | EAC_ARCH_SYSROOT="$d/root" EAC_ARCH_FIXTURES="$d/cmd" EAC_ARC
     "$bin" setup > "$d/log" 2>&1 || rc=$?
 check_true "guard: refuses to run commands" grep -q 'refusing to run' "$d/log"
 check_true "guard: non-zero rc" test "$rc" -ne 0
+
+# --- 13. Rollback ------------------------------------------------------------
+run_rollback() {
+    # run_rollback <dir> <stdin text> [args...]
+    local dir=$1 input=$2 rc=0
+    shift 2
+    printf '%s\n' "$input" | EAC_ARCH_SYSROOT="$dir/root" EAC_ARCH_FIXTURES="$dir/cmd" \
+        EAC_ARCH_UID="$(cat "$dir/uid")" EAC_ARCH_CMD_LOG="$dir/commands" NO_COLOR=1 \
+        "$bin" "$@" rollback > "$dir/log" 2>&1 || rc=$?
+    printf '%s' "$rc"
+}
+snapshot_sys() {
+    # The fake root without eac-arch's own state and the kernel that
+    # rollback copies back from /usr/lib/modules.
+    (cd "$1/root" && find . -path ./var/lib/eac-arch -prune -o -path ./boot/vmlinuz-linux -prune -o -printf '%p %m\n' | sort &&
+        find . -path ./var/lib/eac-arch -prune -o -path ./boot/vmlinuz-linux -prune -o -type f -exec sha256sum {} + | sort)
+}
+grub_modules() {
+    fresh_grub_root
+    fx_file /usr/lib/modules/6.18.1-arch1-1/pkgbase linux
+    fx_file /usr/lib/modules/6.18.1-arch1-1/vmlinuz "placeholder installed kernel"
+}
+
+# Nothing to roll back on a machine setup never touched.
+d="$tmp/rb-none"
+build "$d" fresh-grub-nvidia grub_modules
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback none: rc" 0 "$rc"
+check_true "rollback none: says so" grep -q 'Nothing to roll back' "$d/log"
+
+# Phase 1 on GRUB with an ESP move, then rolled back.
+d="$tmp/rb-grub"
+before=$fail
+build "$d" fresh-grub-nvidia grub_modules
+snapshot_sys "$d" > "$tmp/rb-grub.before"
+rc=$(run_setup "$d" setup)
+check_eq "rollback grub: setup rc" 0 "$rc"
+: > "$d/commands"
+snapshot "$d" > "$tmp/rb-grub.mid"
+rc=$(run_rollback "$d" "" --dry-run)
+check_eq "rollback grub: dry-run rc" 0 "$rc"
+snapshot "$d" > "$tmp/rb-grub.mid2"
+check_true "rollback grub: dry-run changes nothing" cmp -s "$tmp/rb-grub.mid" "$tmp/rb-grub.mid2"
+check_true "rollback grub: dry-run runs nothing" test ! -s "$d/commands"
+check_true "rollback grub: plan lists the fstab" grep -q 'restore /etc/fstab' "$d/log"
+rc=$(run_rollback "$d" no)
+check_eq "rollback grub: declined rc" 4 "$rc"
+snapshot "$d" > "$tmp/rb-grub.mid3"
+check_true "rollback grub: declined changes nothing" cmp -s "$tmp/rb-grub.mid" "$tmp/rb-grub.mid3"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback grub: rc" 0 "$rc"
+check_eq "rollback grub: commands, newest first" "bootctl remove
+pacman -Rns linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open
+umount /boot
+systemctl daemon-reload
+mount /boot/efi
+pacman-key --delete $KEY
+mkinitcpio -P" "$(cat "$d/commands")"
+snapshot_sys "$d" > "$tmp/rb-grub.after"
+if cmp -s "$tmp/rb-grub.before" "$tmp/rb-grub.after"; then
+    pass=$((pass + 1))
+else
+    printf 'FAIL: rollback grub: system files back to the state before setup\n'
+    diff "$tmp/rb-grub.before" "$tmp/rb-grub.after" | sed 's/^/      | /'
+    fail=$((fail + 1))
+fi
+check_eq "rollback grub: installed kernel copied back" "placeholder installed kernel" "$(cat "$d/root/boot/vmlinuz-linux")"
+check_true "rollback grub: state removed" test ! -e "$d/root/var/lib/eac-arch/state"
+show_log_on_fail "$before" "$d"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback grub: second run has nothing to do" 0 "$rc"
+
+# Phase 2 and finish on the laptop, rolled back phase by phase.
+d="$tmp/rb-p2"
+before=$fail
+build "$d" laptop-sdboot-hybrid phase2_extras
+snapshot_sys "$d" > "$tmp/rb-p2.before"
+rc=$(run_setup "$d" setup)
+check_eq "rollback p2: phase 1 rc" 0 "$rc"
+enrolled_db "$d"
+rc=$(run_setup "$d" enroll)
+check_eq "rollback p2: phase 2 rc" 0 "$rc"
+(
+    FX_ROOT=$d/root
+    fx_efivar_u8 SecureBoot "$FX_GLOBAL" 1
+    fx_efivar_u8 SetupMode "$FX_GLOBAL" 0
+)
+rc=$(run_setup "$d" "")
+check_eq "rollback p2: finish rc" 0 "$rc"
+: > "$d/commands"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback p2: phase 2 rollback rc" 0 "$rc"
+check_eq "rollback p2: commands" "sbctl remove-file $UKI" "$(cat "$d/commands")"
+check_true "rollback p2: tells about the firmware keys" grep -q 'Restore factory keys' "$d/log"
+check_eq "rollback p2: state" "phase=1-done" "$(cat "$d/root/var/lib/eac-arch/state")"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback p2: phase 1 refused while Secure Boot is enforced" 6 "$rc"
+check_true "rollback p2: says why" grep -q 'Turn Secure Boot off' "$d/log"
+(
+    FX_ROOT=$d/root
+    fx_efivar_u8 SecureBoot "$FX_GLOBAL" 0
+)
+# The enrolled keys stay (firmware variables), so they are left out of the
+# comparison; everything else must be as before.
+rm -f "$d/root/sys/firmware/efi/efivars/db-$FX_SECURITY" "$d/root/sys/firmware/efi/efivars/PK-$FX_GLOBAL"
+fx_reset_vars() {
+    local FX_ROOT=$d/root
+    fx_efivar_u8 SetupMode "$FX_GLOBAL" 1
+}
+fx_reset_vars
+: > "$d/commands"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback p2: phase 1 rollback rc" 0 "$rc"
+check_eq "rollback p2: phase 1 commands" "pacman -Rns linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open
+pacman-key --delete $KEY" "$(cat "$d/commands")"
+snapshot_sys "$d" > "$tmp/rb-p2.after"
+if cmp -s "$tmp/rb-p2.before" "$tmp/rb-p2.after"; then
+    pass=$((pass + 1))
+else
+    printf 'FAIL: rollback p2: system files back to the state before setup\n'
+    diff "$tmp/rb-p2.before" "$tmp/rb-p2.after" | sed 's/^/      | /'
+    fail=$((fail + 1))
+fi
+show_log_on_fail "$before" "$d"
+
+# A rollback that fails half way continues where it stopped.
+d="$tmp/rb-resume"
+before=$fail
+build "$d" fresh-grub-nvidia grub_modules
+rc=$(run_setup "$d" setup)
+check_eq "rollback resume: setup rc" 0 "$rc"
+saved=$(find "$d/root/var/lib/eac-arch/backup" -path '*/etc/pacman.conf.2' -print -quit)
+mv "$saved" "$saved.away"
+: > "$d/commands"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback resume: fails on the missing backup" 1 "$rc"
+check_true "rollback resume: state kept" grep -qx 'phase=1-done' "$d/root/var/lib/eac-arch/state"
+mv "$saved.away" "$saved"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback resume: rc" 0 "$rc"
+check_eq "rollback resume: every undo command ran once" 1 "$(grep -c '^bootctl remove$' "$d/commands")"
+check_eq "rollback resume: the remaining ones too" 1 "$(grep -c '^pacman-key --delete' "$d/commands")"
+show_log_on_fail "$before" "$d"
+
+# Running the EAC kernel: phase 1 rollback refused.
+d="$tmp/rb-eac"
+build "$d" fresh-grub-nvidia grub_modules
+rc=$(run_setup "$d" setup)
+printf '7.3.7-3-cachyos-eac\n' > "$d/cmd/uname_-r.out"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback eac kernel: refused" 6 "$rc"
 
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
