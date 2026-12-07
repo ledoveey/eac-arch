@@ -756,6 +756,13 @@ default_uki="/boot/efi/EFI/Linux/arch-linux.efi"'
 d="$tmp/esp-resume"
 before=$fail
 build "$d" laptop-sdboot-hybrid interrupted_move
+# The dry run plans the same EAC entry as the real run: the microcode it
+# would copy counts.
+rc=$(run_setup "$d" "" --dry-run)
+check_eq "esp resume dry-run: rc" 0 "$rc"
+check_true "esp resume dry-run: plans the microcode copy" grep -q 'copy .*/boot.2/intel-ucode.img -> /boot/intel-ucode.img' "$d/log"
+check_true "esp resume dry-run: EAC entry loads the microcode" grep -qx '    initrd  /intel-ucode.img' "$d/log"
+check_true "esp resume dry-run: no missing-microcode warning" test -z "$(grep 'No CPU microcode image' "$d/log" || true)"
 rc=$(run_setup "$d" setup)
 check_eq "esp resume: rc" 0 "$rc"
 check_true "esp resume: says it finishes the move" grep -q 'Finishing the ESP move from /boot/efi' "$d/log"

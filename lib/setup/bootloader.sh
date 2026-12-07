@@ -67,7 +67,7 @@ ucode_images() {
         *) imgs="intel-ucode.img amd-ucode.img" ;;
     esac
     for u in $imgs; do
-        if [ -f "$(sysfile "/boot/$u")" ]; then
+        if act_file_exists "/boot/$u"; then
             printf '%s\n' "$u"
         fi
     done

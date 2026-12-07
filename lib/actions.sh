@@ -32,6 +32,9 @@ EAC_ARCH_CMD_LOG="${EAC_ARCH_CMD_LOG:-}"
 ACT_PHASE=""
 ACT_BACKUP_DIR=""
 ACT_LAST_COPY=""
+ACT_PLANNED=""   # dry run: files act_copy would create, one per line
+                 # (act_write usually runs in a pipeline subshell, so it
+                 # cannot record here)
 
 _act_quote() {
     # _act_quote <arg>...: tab-separated, each argument %q-quoted.
@@ -223,6 +226,7 @@ act_copy() {
     fi
     if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
         _act_dry "copy $1 -> $2"
+        ACT_PLANNED+="$2"$'\n'
         return 0
     fi
     if [ -e "$d" ]; then
@@ -254,6 +258,19 @@ act_run() {
         return "$rc"
     fi
     act_journal run "$undo" "$@"
+}
+
+act_file_exists() {
+    # act_file_exists </path>: the file exists, or (dry run) an earlier step
+    # of this run would have created it. Keeps later decisions of a dry run
+    # the same as in the real run.
+    if [ -f "$(sysfile "$1")" ]; then
+        return 0
+    fi
+    case $'\n'"$ACT_PLANNED" in
+        *$'\n'"$1"$'\n'*) return 0 ;;
+    esac
+    return 1
 }
 
 act_note() {
