@@ -176,7 +176,7 @@ act_restore() {
         return 1
     fi
     if [ -e "$(sysfile "$1")" ]; then
-        _act_save "$1" >/dev/null
+        _act_save_or_die "$1" >/dev/null || exit 1
     fi
     mkdir -p -- "$(dirname -- "$(sysfile "$1")")"
     rm -rf -- "$(sysfile "$1")"
@@ -194,7 +194,7 @@ act_remove() {
         _act_dry "remove $1"
         return 0
     fi
-    copy=$(_act_save "$1")
+    copy=$(_act_save_or_die "$1") || exit 1
     rm -f -- "$(sysfile "$1")"
     act_journal remove "$1" "$copy"
 }

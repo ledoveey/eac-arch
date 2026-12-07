@@ -91,10 +91,38 @@ _act_save() {
         dst="$ACT_BACKUP_DIR$1.$n"
     done
     mkdir -p -- "$(dirname -- "$(sysfile "$dst")")"
-    # --one-file-system: a backup of /boot never descends into an ESP
-    # mounted at /boot/efi.
-    cp -a --one-file-system -- "$src" "$(sysfile "$dst")"
+    case "$1" in
+        /sys/*)
+            # efivarfs (and sysfs) files cannot be copied with cp: it probes
+            # them with lseek, which fails with "Illegal seek". A plain read
+            # works; the attribute bytes come along, as efi-readvar needs.
+            if ! cat -- "$src" > "$(sysfile "$dst")"; then
+                rm -f -- "$(sysfile "$dst")"
+                return 1
+            fi
+            if [ ! -s "$(sysfile "$dst")" ]; then
+                if [ -s "$src" ]; then
+                    return 1
+                fi
+            fi ;;
+        *)
+            # --one-file-system: a backup of /boot never descends into an
+            # ESP mounted at /boot/efi.
+            if ! cp -a --one-file-system -- "$src" "$(sysfile "$dst")"; then
+                return 1
+            fi ;;
+    esac
     printf '%s' "$dst"
+}
+
+_act_save_or_die() {
+    # _act_save_or_die </path>: _act_save, or stop the whole run. A change
+    # without its backup is never made.
+    local copy
+    if ! copy=$(_act_save "$1"); then
+        die "could not back up $1; stopped before changing it (backups so far: $ACT_BACKUP_DIR)" 1
+    fi
+    printf '%s' "$copy"
 }
 
 act_backup() {
@@ -108,7 +136,7 @@ act_backup() {
         _act_dry "back up $1"
         return 0
     fi
-    copy=$(_act_save "$1")
+    copy=$(_act_save_or_die "$1") || exit 1
     act_journal backup "$1" "$copy"
 }
 
@@ -167,7 +195,7 @@ act_write() {
         return 0
     fi
     if [ -e "$f" ]; then
-        copy=$(_act_save "$1")
+        copy=$(_act_save_or_die "$1") || exit 1
     fi
     _act_mkparents "$1"
     install -m "$mode" -- "$tmp" "$f.eac-arch-new"
@@ -192,7 +220,7 @@ act_copy() {
         return 0
     fi
     if [ -e "$d" ]; then
-        copy=$(_act_save "$2")
+        copy=$(_act_save_or_die "$2") || exit 1
     fi
     _act_mkparents "$2"
     install -m "$3" -- "$s" "$d"
