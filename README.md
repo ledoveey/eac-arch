@@ -186,15 +186,19 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
 
 ## Tested
 
-The whole migration (check, setup phases 1 and 2, the final check, `play`) has been done on
-**one** machine: a Lenovo laptop with AMD CPU and AMD + NVIDIA hybrid graphics
-(`nvidia-open-dkms` replaced by `nvidia-open-lts`), LUKS root, ESP moved from `/boot/efi`
-to `/boot`, unified kernel image booted directly by the firmware before setup. In the EAC
-boot, the NVIDIA driver worked.
+| Path | Real hardware | Synthetic tests |
+|---|---|---|
+| Laptop, AMD CPU, AMD + NVIDIA hybrid graphics (`nvidia-open-dkms` → `nvidia-open-lts`) | yes, one machine | yes |
+| Unified kernel image started by the firmware, ESP moved from `/boot/efi` to `/boot` | yes | yes |
+| LUKS root without TPM unlocking | yes | yes |
+| Lenovo firmware steps | yes | – |
+| `check`, setup phases 1 and 2, final check, `play`, NVIDIA driver in the EAC boot | yes | yes |
+| GRUB, an existing systemd-boot, Intel CPUs, ASUS / Gigabyte / MSI firmware steps | no | yes |
+| `rollback`, `update` | no | yes |
 
-Everything else (GRUB, an existing systemd-boot, Intel, other vendors' firmware steps,
-rollback, update) is covered by the test suite on synthetic machines only. Reports from
-other machines are welcome.
+Reports from other machines, working or not, are welcome: open an issue with the output of
+`eac-arch check`. Read it before posting: it shows your board model and can show device
+paths from your kernel command line.
 
 ## Requirements
 
