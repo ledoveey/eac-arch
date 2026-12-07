@@ -18,6 +18,16 @@ EAC_ARCH_LIB="$root/lib"
 . "$root/lib/detect/gpu.sh"
 # shellcheck source=../lib/detect/boot.sh
 . "$root/lib/detect/boot.sh"
+# shellcheck source=../lib/detect/packages.sh
+. "$root/lib/detect/packages.sh"
+# shellcheck source=../lib/actions.sh
+. "$root/lib/actions.sh"
+# shellcheck source=../lib/setup/esp.sh
+. "$root/lib/setup/esp.sh"
+# shellcheck source=../lib/setup/pacman.sh
+. "$root/lib/setup/pacman.sh"
+# shellcheck source=../lib/setup/bootloader.sh
+. "$root/lib/setup/bootloader.sh"
 
 pass=0
 fail=0
@@ -127,6 +137,70 @@ eq "verdict blocker wins" unsupported "$(verdict)"
 eq "rc unsupported" 20 "$(verdict_rc)"
 t "has_finding" has_finding y
 f "has_finding missing" has_finding nope
+
+# setup: kernel command line
+eq "base cmdline drops BOOT_IMAGE, initrd and EAC options" "root=/dev/sda2 rw quiet" \
+    "$(base_cmdline "BOOT_IMAGE=/vmlinuz-linux root=/dev/sda2 initrd=/amd-ucode.img rw lockdown=none quiet module.sig_enforce=0")"
+eq "eac cmdline appends the EAC options once" \
+    "root=/dev/sda2 rw lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf iommu.passthrough=0 intel_iommu=on module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1" \
+    "$(eac_cmdline "$(eac_cmdline "root=/dev/sda2 rw")")"
+eq "cmdline with a glob character" "root=/dev/sda2 x=*" "$(base_cmdline "root=/dev/sda2 x=*")"
+t "root= found" cmdline_has_root "quiet root=UUID=x rw"
+f "no root=" cmdline_has_root "quiet rootflags=subvol=@ rw"
+
+# setup: fstab
+fst=$'# /boot/efi comment\nUUID=A /     ext4 rw 0 1\nUUID=B\t/efi\tvfat\trw,umask=0077\t0 2'
+eq "fstab: one ESP entry" 1 "$(fstab_esp_lines "$fst" /efi)"
+eq "fstab: commented entry ignored" 0 "$(fstab_esp_lines "$fst" /boot/efi)"
+eq "fstab: only the mount point changes" $'# /boot/efi comment\nUUID=A /     ext4 rw 0 1\nUUID=B\t/boot\tvfat\trw,umask=0077\t0 2' \
+    "$(fstab_move "$fst" /efi /boot)"
+
+# setup: pacman configs
+pc=$'#\n[options]\nArchitecture = auto\nIgnorePkg = foo\n\n[core]\nInclude = /etc/pacman.d/mirrorlist'
+once=$(pacman_system_conf "$pc")
+eq "system pacman.conf: block is added once" "$once" "$(pacman_system_conf "$once")"
+eq "system pacman.conf: strip restores the original" "$pc" "$(pacman_strip_block "$once")"
+eac=$(pacman_eac_conf "$once" "yay linux-cachyos-eac paru")
+t "eac pacman.conf: AUR packages ignored, EAC packages not" grep -qx 'IgnorePkg = yay paru' <<< "$eac"
+f "eac pacman.conf: no EAC IgnorePkg block" grep -q 'eac-arch: begin' <<< "$eac"
+eq "eac pacman.conf: [cachyos] is the last repository" "[cachyos]" "$(grep '^\[' <<< "$eac" | tail -n1)"
+f "pacman.conf without [options]" pacman_system_conf $'[core]\nInclude = x'
+
+# actions: dry-run writes nothing, a real write is journaled with a backup.
+# set -e does not apply inside a function called from `if`, so every check
+# returns explicitly.
+act_root=$(mktemp -d)
+actions_dry_run() (
+    EAC_ARCH_SYSROOT=$act_root
+    EAC_ARCH_STATE_DIR=/state
+    mkdir -p "$act_root/etc"
+    printf 'old\n' > "$act_root/etc/x"
+    EAC_ARCH_DRY_RUN=1
+    act_begin test
+    printf 'new\n' | act_write /etc/x 644 >/dev/null || return 1
+    act_run - false >/dev/null || return 1
+    [ "$(cat "$act_root/etc/x")" = old ] || return 1
+    [ ! -e "$act_root/state" ] || return 1
+)
+actions_real() (
+    EAC_ARCH_SYSROOT=$act_root
+    EAC_ARCH_STATE_DIR=/state
+    EAC_ARCH_CMD_LOG=$act_root/cmds
+    EAC_ARCH_DRY_RUN=0
+    act_begin test
+    printf 'new\n' | act_write /etc/x 644 || return 1
+    printf 'newer\n' | act_write /etc/x 644 || return 1
+    act_run "undo it" do it || return 1
+    [ "$(cat "$act_root/etc/x")" = newer ] || return 1
+    [ "$(cat "$act_root$ACT_BACKUP_DIR/etc/x")" = old ] || return 1
+    [ "$(cat "$act_root$ACT_BACKUP_DIR/etc/x.2")" = new ] || return 1
+    grep -qP '\ttest\twrite\t/etc/x\t\S+/etc/x$' "$act_root/state/journal" || return 1
+    grep -qP '\ttest\trun\tundo\\ it\tdo\tit$' "$act_root/state/journal" || return 1
+    [ "$(cat "$act_root/cmds")" = "do it" ] || return 1
+)
+t "actions: dry-run changes nothing" actions_dry_run
+t "actions: journal and backups" actions_real
+rm -rf "$act_root"
 
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then

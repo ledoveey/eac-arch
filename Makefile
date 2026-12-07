@@ -1,6 +1,6 @@
-.PHONY: test lint smoke unit scenarios
+.PHONY: test lint smoke unit scenarios setup
 
-test: lint smoke unit scenarios
+test: lint smoke unit scenarios setup
 
 lint:
 	@tests/lint.sh
@@ -13,3 +13,6 @@ unit:
 
 scenarios:
 	@tests/check.sh
+
+setup:
+	@tests/setup.sh
