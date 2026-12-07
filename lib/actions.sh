@@ -31,6 +31,7 @@ EAC_ARCH_STATE_DIR="${EAC_ARCH_STATE_DIR:-/var/lib/eac-arch}"
 EAC_ARCH_CMD_LOG="${EAC_ARCH_CMD_LOG:-}"
 ACT_PHASE=""
 ACT_BACKUP_DIR=""
+ACT_LAST_COPY=""
 
 _act_quote() {
     # _act_quote <arg>...: tab-separated, each argument %q-quoted.
@@ -127,17 +128,22 @@ _act_save_or_die() {
 
 act_backup() {
     # act_backup </path>: save a file or directory before changing anything.
-    # Missing paths are skipped silently (nothing to restore).
+    # Missing paths are skipped silently (nothing to restore). Sets
+    # ACT_LAST_COPY to where the copy went: not always $ACT_BACKUP_DIR</path>,
+    # because a path below an earlier backup gets a numbered name.
     local copy
+    ACT_LAST_COPY=""
     if [ ! -e "$(sysfile "$1")" ]; then
         return 0
     fi
     if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
         _act_dry "back up $1"
+        ACT_LAST_COPY="$ACT_BACKUP_DIR$1"
         return 0
     fi
     copy=$(_act_save_or_die "$1") || exit 1
     act_journal backup "$1" "$copy"
+    ACT_LAST_COPY=$copy
 }
 
 _act_mkparents() {

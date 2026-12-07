@@ -73,33 +73,15 @@ setup_esp_preflight() {
     fi
 }
 
-setup_esp() {
-    local old=$BOOT_ESP fstab f p content saved files
-    if [ "$old" = /boot ]; then
-        ok "ESP is mounted at /boot"
-        return 0
-    fi
-    info "Moving the ESP from $old to /boot"
-    fstab=$(sys_cat /etc/fstab)
-    saved="$ACT_BACKUP_DIR/boot"
-    # Listed now: once the ESP is mounted at /boot, these are hidden.
-    files=$(boot_files)
-
-    # The backup of /boot (root file system only, see act_backup) is the
-    # source for the copies below, because the ESP mount hides /boot.
-    act_backup /boot
-    act_run "mount $old" umount "$old"
-    fstab_move "$fstab" "$old" /boot | act_write /etc/fstab 644
-    act_run - systemctl daemon-reload
-    act_run "umount /boot" mount /boot
-    ESP_MOVED=1
-
+esp_move_tail() {
+    # esp_move_tail <old mount point> <backup of /boot> <file names>: the
+    # part of the move after the ESP is mounted at /boot. Idempotent.
+    local old=$1 saved=$2 files=$3 f p content
     while IFS= read -r f; do
         if [ -n "$f" ]; then
             act_copy "$saved/$f" "/boot/$f" 644
         fi
     done <<< "$files"
-
     for p in "$(sysfile /etc/mkinitcpio.d)"/*.preset; do
         if [ ! -f "$p" ]; then
             continue
@@ -110,5 +92,53 @@ setup_esp() {
                 printf '%s\n' "${content//"$old/"//boot/}" | act_write "/etc/mkinitcpio.d/$(basename -- "$p")" 644 ;;
         esac
     done
+}
+
+esp_move_interrupted() {
+    # Prints "<old mount point> <backup of /boot>" when an earlier phase 1
+    # run moved the ESP but stopped before the end (rc 1 otherwise).
+    local j
+    j=$(sysfile "$EAC_ARCH_STATE_DIR/journal")
+    if [ ! -f "$j" ]; then
+        return 1
+    fi
+    awk -F '\t' '
+        $2 == "phase1" && $3 == "run" && $5 == "umount" { old = $6 }
+        $2 == "phase1" && $3 == "backup" && $4 == "/boot" { copy = $5 }
+        $2 == "rollback-phase1" { old = ""; copy = "" }
+        END { if (old == "" || copy == "") exit 1; print old, copy }
+    ' "$j"
+}
+
+setup_esp() {
+    local old=$BOOT_ESP fstab saved files interrupted
+    if [ "$old" = /boot ]; then
+        if interrupted=$(esp_move_interrupted); then
+            old=${interrupted%% *}
+            saved=${interrupted#* }
+            info "Finishing the ESP move from $old that an earlier run left half done"
+            files=$(cd "$(sysfile "$saved")" 2>/dev/null && ls -1 -- vmlinuz-* initramfs-*.img *-ucode.img 2>/dev/null || true)
+            esp_move_tail "$old" "$saved" "$files"
+        fi
+        ok "ESP is mounted at /boot"
+        return 0
+    fi
+    info "Moving the ESP from $old to /boot"
+    fstab=$(sys_cat /etc/fstab)
+    # Listed now: once the ESP is mounted at /boot, these are hidden.
+    files=$(boot_files)
+
+    # The backup of /boot (root file system only, see act_backup) is the
+    # source for the copies below, because the ESP mount hides /boot. Its
+    # path comes from act_backup: below an earlier backup of the ESP at
+    # /boot/efi it is a numbered copy (boot.2).
+    act_backup /boot
+    saved=$ACT_LAST_COPY
+    act_run "mount $old" umount "$old"
+    fstab_move "$fstab" "$old" /boot | act_write /etc/fstab 644
+    act_run - systemctl daemon-reload
+    act_run "umount /boot" mount /boot
+    ESP_MOVED=1
+    esp_move_tail "$old" "$saved" "$files"
     BOOT_ESP=/boot
 }
