@@ -109,50 +109,124 @@ setup_pacman_key() {
     act_run - pacman-key --lsign-key "$CACHYOS_KEY"
 }
 
-setup_pacman_sync() {
-    info "Refreshing package databases (Arch and [cachyos])"
-    act_run - pacman --config "$EAC_PACMAN_CONF" -Sy
+# --- Version pins ------------------------------------------------------------
+#
+# The EAC packages pin exact versions: systemd-boot-cachyos-signed one
+# systemd, linux-cachyos-eac-nvidia-open one nvidia-utils. They are checked
+# BEFORE anything is installed, against databases that pacman syncs into a
+# private path ($PINS_CHECKDB, with the real local database linked in, like
+# checkupdates does):
+#   - /var/lib/pacman/sync stays as it is, so a refused setup or update never
+#     leaves the system with synced but not upgraded databases;
+#   - pacman itself reads the versions (-Si); eac-arch unpacks nothing it
+#     downloaded.
+# The private config is the eac-arch config with the CachyOS server written
+# in, so the check also works in a dry run, before /etc/eac-arch exists.
+
+PINS_CHECKDB=$EAC_ARCH_STATE_DIR/checkdb
+PINS_CONF=$PINS_CHECKDB/pacman.conf
+PINS_PROBLEM=""   # "" | cachyos (Arch is newer) | arch (Arch is older) | error
+
+_pins_pacman() {
+    cmd_output pacman --config "$PINS_CONF" --dbpath "$PINS_CHECKDB" "$@"
 }
 
-setup_pins_ok() {
-    # Version pins of the EAC packages against the freshly synced databases.
-    # Prints each mismatch; rc 1 if any.
-    local bad=0 pin have
-    SYNCDB_DIR=()
-    SYNCDB_SOURCE=()
-    SYNCDB_OFFLINE=1
-    syncdb_load core extra cachyos
-    if ! syncdb_has_repo cachyos; then
-        if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
-            warn "[cachyos] database not available yet; pins are checked after the sync"
-            return 0
-        fi
-        err "[cachyos] database not available after the sync"
+pins_field() {
+    # pins_field <repo/pkg> <Field>: a field of `pacman -Si`, or rc 1.
+    local out
+    if ! out=$(_pins_pacman -Si "$1" 2>/dev/null); then
         return 1
     fi
-    pin=$(syncdb_pin cachyos systemd-boot-cachyos-signed systemd || true)
-    have=$(syncdb_version core systemd || true)
-    if [ -n "$pin" ]; then
-        if pin_matches "$pin" "$have"; then
-            ok "systemd-boot-cachyos-signed needs systemd=$pin, [core] has $have"
-        else
-            err "systemd-boot-cachyos-signed needs systemd=$pin, but [core] has ${have:-nothing}"
-            bad=1
-        fi
+    sed -n "s/^$2[[:space:]]*:[[:space:]]*//p" <<< "$out" | head -n1
+}
+
+pins_dep() {
+    # pins_dep <repo/pkg> <dependency>: version in "<dependency>=<version>".
+    local deps tok
+    if ! deps=$(pins_field "$1" "Depends On"); then
+        return 1
     fi
-    if [ "${GPU_EAC_MODULE:-}" = linux-cachyos-eac-nvidia-open ]; then
-        pin=$(syncdb_pin cachyos linux-cachyos-eac-nvidia-open nvidia-utils || true)
-        have=$(syncdb_version extra nvidia-utils || true)
-        if [ -n "$pin" ]; then
-            if pin_matches "$pin" "$have"; then
-                ok "linux-cachyos-eac-nvidia-open needs nvidia-utils=$pin, [extra] has $have"
-            else
-                err "linux-cachyos-eac-nvidia-open needs nvidia-utils=$pin, but [extra] has ${have:-nothing}"
-                bad=1
-            fi
-        fi
+    for tok in $deps; do
+        case "$tok" in
+            "$2="*) printf '%s' "${tok#"$2="}"; return 0 ;;
+        esac
+    done
+    return 1
+}
+
+pins_check_one() {
+    # pins_check_one <repo/eac pkg> <dependency> <repo>: prints the result,
+    # sets PINS_PROBLEM on a mismatch.
+    local pin have name=${1#*/}
+    pin=$(pins_dep "$1" "$2" || true)
+    have=$(pins_field "$3/$2" Version || true)
+    if [ -z "$pin" ]; then
+        warn "No $2 pin found for $name"
+        return 0
     fi
-    return "$bad"
+    if [ -z "$have" ]; then
+        err "$2 not found in [$3]"
+        PINS_PROBLEM=error
+        return 0
+    fi
+    if pin_matches "$pin" "$have"; then
+        ok "$name needs $2=$pin, [$3] has $have"
+        return 0
+    fi
+    err "$name needs $2=$pin, but [$3] has $have"
+    # Compare without pkgrel when the pin has none.
+    case "$pin" in
+        *-*) ;;
+        *) have=${have#*:}; have=${have%-*} ;;
+    esac
+    if [ "$(vercmp "$have" "$pin")" -gt 0 ]; then
+        PINS_PROBLEM=${PINS_PROBLEM:-cachyos}
+    else
+        PINS_PROBLEM=arch
+    fi
+}
+
+pins_check() {
+    # Syncs the private databases and checks every pin. rc 1 on a problem
+    # (PINS_PROBLEM says which). Needs the CachyOS key in the keyring.
+    local conf foreign dir
+    PINS_PROBLEM=""
+    conf=$(sys_cat /etc/pacman.conf)
+    foreign=$(cmd_output pacman -Qqm 2>/dev/null | tr '\n' ' ' || true)
+    dir=$(sysfile "$PINS_CHECKDB")
+    mkdir -p -- "$dir"
+    ln -sfn -- /var/lib/pacman/local "$dir/local"
+    # Literal pacman variables, expanded by pacman.
+    # shellcheck disable=SC2016
+    pacman_eac_conf "$conf" "$foreign" \
+        | sed 's|^Include = '"$EAC_MIRRORLIST"'$|Server = https://mirror.cachyos.org/repo/$arch/$repo|' > "$dir/pacman.conf"
+    info "Checking the version pins against fresh databases (private copy in $PINS_CHECKDB)"
+    if ! _pins_pacman -Sy >/dev/null 2>&1; then
+        err "pacman could not sync the databases into $PINS_CHECKDB (network?)"
+        PINS_PROBLEM=error
+        return 1
+    fi
+    pins_check_one cachyos/systemd-boot-cachyos-signed systemd core
+    if [ "${GPU_EAC_MODULE:-}" = linux-cachyos-eac-nvidia-open ] || pkg_installed linux-cachyos-eac-nvidia-open; then
+        pins_check_one cachyos/linux-cachyos-eac-nvidia-open nvidia-utils extra
+    fi
+    [ -z "$PINS_PROBLEM" ]
+}
+
+pins_explain() {
+    # What to do about PINS_PROBLEM; nothing was installed.
+    case "$PINS_PROBLEM" in
+        cachyos)
+            msg "Arch is ahead: CachyOS has not rebuilt the EAC packages for the current Arch"
+            msg "versions yet. Wait (usually a few days) and run this again." ;;
+        arch)
+            msg "Arch is behind: the Arch packages your mirrors serve are older than the versions"
+            msg "the EAC packages were built for. Your mirror may lag behind: refresh the mirror"
+            msg "list (for example with reflector) or wait a few hours, then run this again." ;;
+        *)
+            msg "Fix the problem above and run this again." ;;
+    esac
+    msg "Never force it (-dd, --overwrite). /var/lib/pacman/sync was not touched."
 }
 
 setup_package_list() {
@@ -196,5 +270,5 @@ setup_packages() {
     info "Installing: ${SETUP_PACKAGES[*]}"
     info "The whole system is upgraded in the same transaction (no partial upgrade). Pacman asks before replacing conflicting packages."
     act_run "$undo" \
-        pacman --config "$EAC_PACMAN_CONF" -Su --needed "${SETUP_PACKAGES[@]}"
+        pacman --config "$EAC_PACMAN_CONF" -Syu --needed "${SETUP_PACKAGES[@]}"
 }

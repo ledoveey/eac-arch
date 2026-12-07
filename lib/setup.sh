@@ -97,7 +97,8 @@ Steps:
      files and the Secure Boot variables to $EAC_ARCH_STATE_DIR/backup.
   2. Add [cachyos] in a separate config ($EAC_PACMAN_CONF), import and
      locally sign the CachyOS key, add IgnorePkg for the EAC packages to
-     /etc/pacman.conf, sync the databases and compare the version pins.
+     /etc/pacman.conf, and compare the version pins (in a private copy of the
+     package databases; /var/lib/pacman/sync is only synced in step 4).
 EOF
     if [ "$BOOT_ESP" != /boot ]; then
         printf '  3. Mount the ESP at /boot instead of %s (fstab entry changed).\n' "$BOOT_ESP"
@@ -139,6 +140,18 @@ _efi_guid_for() {
         db|dbx) printf '%s' "$EFI_IMAGE_SECURITY_GUID" ;;
         *) printf '%s' "$EFI_GLOBAL_GUID" ;;
     esac
+}
+
+setup_pins_skip() {
+    # In a dry run the key import did not happen; without the key, pacman
+    # cannot verify the [cachyos] database.
+    if [ "$EAC_ARCH_DRY_RUN" -eq 0 ]; then
+        return 1
+    fi
+    if cmd_output pacman-key --list-keys "$CACHYOS_KEY" >/dev/null 2>&1; then
+        return 1
+    fi
+    return 0
 }
 
 setup_need_root() {
@@ -230,10 +243,11 @@ setup_phase1() {
 
     setup_pacman_config
     setup_pacman_key
-    setup_pacman_sync
-    if ! setup_pins_ok; then
-        err "CachyOS has not rebuilt the EAC packages for the current Arch versions yet."
-        msg "Wait (usually a few days) and run setup again. Never force it (-dd, --overwrite)."
+    if setup_pins_skip; then
+        warn "Dry run: the CachyOS key is not in the keyring yet, so the version pins are checked in the real run"
+    elif ! pins_check; then
+        err "The EAC packages do not fit the Arch packages yet; nothing was installed."
+        pins_explain
         msg "So far only backups, $EAC_PACMAN_CONF, the CachyOS key and the IgnorePkg block were added."
         return 21
     fi

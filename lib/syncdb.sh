@@ -59,6 +59,9 @@ _syncdb_url() {
 _syncdb_extract() {
     # _syncdb_extract <repo> <db file>
     local dir="$SYNCDB_TMP/$1"
+    # A fresh directory every time: extracting a newer database over an old
+    # one would leave both package versions side by side.
+    rm -rf -- "$dir"
     mkdir -p -- "$dir"
     if ! bsdtar --no-same-owner --no-same-permissions -xf "$2" -C "$dir" 2>/dev/null; then
         return 1
