@@ -2,16 +2,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # eac-arch: Easy Anti-Cheat Linux v2 on plain Arch Linux.
-# Entry point: check | setup | update | rollback | status
+# Entry point: check | setup | play | update | rollback | status
 set -euo pipefail
 
-EAC_ARCH_VERSION="0.0.0-dev"
+EAC_ARCH_VERSION="0.1.0"
 
-# Locate lib/: next to bin/ in a checkout, or the installed location.
+# Locate lib/: next to bin/ in a checkout, <prefix>/lib/eac-arch when
+# installed with `make install PREFIX=<prefix>`, or /usr/lib/eac-arch.
 _self=$(readlink -f -- "${BASH_SOURCE[0]}")
-EAC_ARCH_LIB="${EAC_ARCH_LIB:-$(dirname -- "$(dirname -- "$_self")")/lib}"
-if [ ! -f "$EAC_ARCH_LIB/common.sh" ]; then
-    EAC_ARCH_LIB=/usr/lib/eac-arch
+_prefix=$(dirname -- "$(dirname -- "$_self")")
+if [ -z "${EAC_ARCH_LIB:-}" ]; then
+    for EAC_ARCH_LIB in "$_prefix/lib" "$_prefix/lib/eac-arch" /usr/lib/eac-arch; do
+        if [ -f "$EAC_ARCH_LIB/common.sh" ]; then
+            break
+        fi
+    done
 fi
 if [ ! -f "$EAC_ARCH_LIB/common.sh" ]; then
     printf 'eac-arch: cannot find lib/common.sh\n' >&2
@@ -27,6 +32,7 @@ Usage: eac-arch [options] <command>
 Commands:
   check      Read-only report: is this machine ready for EAC Linux v2?
   setup      Migrate to the EAC boot (run again after each reboot; it resumes)
+  play       Reboot once into the EAC boot entry
   update     Update Arch and the EAC packages in one transaction
   rollback   Undo setup, newest phase first (one phase per run)
   status     Show progress of a running setup
@@ -37,8 +43,8 @@ Options:
   -h, --help      Show this help
   -V, --version   Show version
 
-Status: experimental. `check` and `--dry-run setup` change nothing; `setup`
-changes your boot chain and Secure Boot keys.
+Status: experimental, tested on one machine. `check`, `status` and every
+`--dry-run` change nothing; `setup` changes your boot chain and Secure Boot keys.
 EOF
 }
 
@@ -71,6 +77,10 @@ main() {
             # shellcheck source=../lib/rollback.sh
             . "$EAC_ARCH_LIB/rollback.sh"
             cmd_rollback "$@" ;;
+        play)
+            # shellcheck source=../lib/play.sh
+            . "$EAC_ARCH_LIB/play.sh"
+            cmd_play "$@" ;;
         update)
             # shellcheck source=../lib/update.sh
             . "$EAC_ARCH_LIB/update.sh"
