@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- setup: moving the ESP from `/boot/efi` failed after mounting it at `/boot` when the ESP
+  had been backed up before (`install: cannot stat .../backup/.../boot/vmlinuz-...`): the
+  backup of `/boot` gets a numbered name (`boot.2`) and the copies now use it. A rerun
+  finishes a move that stopped half way (kernel and microcode copies, presets).
 - setup: the Secure Boot variables are backed up with a plain read (`cp` fails on
   efivarfs with "Illegal seek"), and any failed backup stops the run before the change.
 - setup: the version pins were compared against a stale extraction of the database

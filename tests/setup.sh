@@ -720,6 +720,52 @@ check_true "backup fails: says which" grep -q 'could not back up /etc/default/gr
 check_true "backup fails: nothing run" test ! -e "$d/commands"
 check_true "backup fails: pacman.conf unchanged" cmp -s "$tmp/pacman.conf.orig" "$d/root/etc/pacman.conf"
 
+# --- 18. ESP move when the ESP at /boot/efi was backed up first -------------------
+# The backup of the ESP (boot/efi/EFI/BOOT) makes the later backup of /boot a
+# numbered copy (boot.2); the kernel copies must come from there.
+esp_with_fallback() {
+    fresh_grub_root
+    fx_file /boot/efi/EFI/BOOT/BOOTX64.EFI "placeholder firmware fallback loader"
+}
+d="$tmp/esp-collision"
+before=$fail
+build "$d" fresh-grub-nvidia esp_with_fallback
+rc=$(run_setup "$d" setup)
+check_eq "esp collision: rc" 0 "$rc"
+check_true "esp collision: /boot backed up as a numbered copy" grep -qP '\tbackup\t/boot\t\S+/boot\.2$' "$d/root/var/lib/eac-arch/journal"
+show_log_on_fail "$before" "$d"
+
+# A run that stopped right after mounting the ESP at /boot (the bug above):
+# the next run finishes the move: kernel and microcode copies, presets.
+interrupted_move() {
+    laptop_pins_match
+    local bk=/var/lib/eac-arch/backup/phase1-20260101T000000Z
+    fx_file /var/lib/eac-arch/state "phase=1-running"
+    fx_file /etc/mkinitcpio.d/linux.preset 'PRESETS=(default)
+default_uki="/boot/efi/EFI/Linux/arch-linux.efi"'
+    fx_sparse /boot/EFI/Linux/arch-linux.efi 90M
+    fx_file "$bk/boot.2/intel-ucode.img" "placeholder microcode"
+    fx_file "$bk/boot.2/vmlinuz-linux" "placeholder kernel"
+    {
+        printf '2026-01-01T00:00:00Z\tphase1\tbackup\t/boot\t%s/boot.2\n' "$bk"
+        printf '2026-01-01T00:00:00Z\tphase1\trun\tmount\\ /boot/efi\tumount\t/boot/efi\n'
+        printf '2026-01-01T00:00:00Z\tphase1\twrite\t/etc/fstab\t%s/etc/fstab.2\n' "$bk"
+        printf '2026-01-01T00:00:00Z\tphase1\trun\tumount\\ /boot\tmount\t/boot\n'
+    } | fx_file /var/lib/eac-arch/journal
+}
+d="$tmp/esp-resume"
+before=$fail
+build "$d" laptop-sdboot-hybrid interrupted_move
+rc=$(run_setup "$d" setup)
+check_eq "esp resume: rc" 0 "$rc"
+check_true "esp resume: says it finishes the move" grep -q 'Finishing the ESP move from /boot/efi' "$d/log"
+check_eq "esp resume: microcode copied to the ESP" "placeholder microcode" "$(cat "$d/root/boot/intel-ucode.img" 2>/dev/null)"
+check_eq "esp resume: kernel copied to the ESP" "placeholder kernel" "$(cat "$d/root/boot/vmlinuz-linux" 2>/dev/null)"
+check_true "esp resume: preset points to the new mount point" grep -qx 'default_uki="/boot/EFI/Linux/arch-linux.efi"' "$d/root/etc/mkinitcpio.d/linux.preset"
+check_true "esp resume: EAC entry loads the microcode" grep -qx 'initrd  /intel-ucode.img' "$d/root/boot/loader/entries/cachyos-eac.conf"
+check_true "esp resume: no second move" test -z "$(grep -E '^(u?mount) ' "$d/commands" || true)"
+show_log_on_fail "$before" "$d"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1
