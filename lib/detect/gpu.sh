@@ -13,7 +13,6 @@
 GPU_NVIDIA=0
 GPU_NVIDIA_GEN=""     # turing+ | maxwell-volta | old
 GPU_NVIDIA_NAME=""
-GPU_INTEGRATED=0
 GPU_EAC_MODULE=""     # package the EAC boot needs, if any
 
 nvidia_generation() {
@@ -50,7 +49,6 @@ detect_gpu() {
                 GPU_NVIDIA_GEN=$(nvidia_generation "$device")
                 GPU_NVIDIA_NAME="NVIDIA [10de:${device#0x}]" ;;
             0x8086)
-                GPU_INTEGRATED=1
                 add_finding info "$area" gpu.intel "Intel GPU [8086:${device#0x}]" ;;
             0x1002)
                 add_finding info "$area" gpu.amd "AMD GPU [1002:${device#0x}]" \

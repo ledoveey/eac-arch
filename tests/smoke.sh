@@ -56,6 +56,8 @@ expect_rc 1 "fixture rc" bash -c '
     EAC_ARCH_FIXTURES='"$tmp/fx"' probe cmd_output mokutil --sb-state'
 expect_rc 127 "missing fixture" bash -c '
     EAC_ARCH_FIXTURES='"$tmp/fx"' probe cmd_output bootctl status'
+# The inner script is single-quoted on purpose: it runs in a child bash.
+# shellcheck disable=SC2016
 expect_rc 0 "sysroot" bash -c '
     EAC_ARCH_SYSROOT='"$tmp/root"' probe cat "$(EAC_ARCH_SYSROOT='"$tmp/root"' probe sysfile /proc/cmdline)" | grep -q quiet'
 expect_rc 0 "dry-run run prints, does not execute" bash -c '

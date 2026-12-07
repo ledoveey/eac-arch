@@ -13,7 +13,6 @@ FX_ZERO_UUID=00000000-0000-0000-0000-000000000000
 
 fx_init() {
     # fx_init <dir>
-    FX_DIR=$1
     FX_ROOT=$1/root
     FX_CMD=$1/cmd
     mkdir -p "$FX_ROOT" "$FX_CMD"

@@ -58,9 +58,9 @@ detect_packages() {
     fi
 
     # Version pins and AUR overlap need the sync databases.
-    repos="core extra cachyos"
-    syncdb_load $repos
-    for p in $repos; do
+    repos=(core extra cachyos)
+    syncdb_load "${repos[@]}"
+    for p in "${repos[@]}"; do
         src=${SYNCDB_SOURCE[$p]:-}
         case "$src" in
             local) add_finding info "$area" "syncdb.$p.local" "[$p]: using the local copy of the database (may be out of date)" ;;

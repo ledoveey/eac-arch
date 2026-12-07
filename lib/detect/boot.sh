@@ -12,7 +12,6 @@ BOOT_LOADER=""       # systemd-boot | grub | limine | refind | uki | shim | unkn
 BOOT_ESP_READABLE=0
 MOUNTS=""
 ROOT_ENCRYPTED=0
-BOOT_FILES=""        # mkinitcpio FILES=(), for the crypto detector
 SD_SIGNED=/usr/lib/systemd/boot/efi/systemd-bootx64.efi.signed
 
 mount_load() {
@@ -114,9 +113,9 @@ detect_boot_loader() {
         *grub*) BOOT_LOADER=grub ;;
         *limine*) BOOT_LOADER=limine ;;
         *refind*) BOOT_LOADER=refind ;;
-        *'\efi\linux\'*) BOOT_LOADER=uki ;;
-        *'\efi\systemd\'*) BOOT_LOADER=systemd-boot ;;
-        *'\efi\boot\bootx64.efi'*)
+        *"\\efi\\linux\\"*) BOOT_LOADER=uki ;;
+        *"\\efi\\systemd\\"*) BOOT_LOADER=systemd-boot ;;
+        *"\\efi\\boot\\bootx64.efi"*)
             if [ -n "$BOOT_ESP" ]; then
                 if sys_readable "$BOOT_ESP/EFI/BOOT/BOOTX64.EFI"; then
                     BOOT_LOADER=$(_identify_loader_file "$BOOT_ESP/EFI/BOOT/BOOTX64.EFI" || printf 'unknown')
@@ -126,7 +125,7 @@ detect_boot_loader() {
 }
 
 detect_boot() {
-    local area=boot bootpath="" bootfs avail size need img s f vars hooks files_line preset out p
+    local area=boot bootpath="" bootfs avail size need img s f vars hooks preset out p
     local name uki image n fb grubcfg shown
 
     mount_load
@@ -244,7 +243,6 @@ detect_boot() {
     fi
     if vars=$(mkinitcpio_vars); then
         hooks=$(sed -n 's/^HOOKS //p' <<< "$vars")
-        files_line=$(sed -n 's/^FILES //p' <<< "$vars")
         add_finding info "$area" initramfs.hooks "mkinitcpio HOOKS: $hooks"
         case " $hooks " in
             *" kms "*)
@@ -253,7 +251,6 @@ detect_boot() {
                         "With the NVIDIA driver it is not needed; dropping it saves ESP space."
                 fi ;;
         esac
-        BOOT_FILES=$files_line
     fi
     for preset in "$(sysfile /etc/mkinitcpio.d)"/*.preset; do
         if [ ! -f "$preset" ]; then

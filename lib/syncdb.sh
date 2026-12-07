@@ -18,7 +18,10 @@ SYNCDB_OFFLINE=0
 declare -A SYNCDB_DIR=()     # repo -> extracted directory
 declare -A SYNCDB_SOURCE=()  # repo -> fixture | online | local
 
+# Literal pacman mirrorlist variables, substituted in _syncdb_url.
+# shellcheck disable=SC2016
 CACHYOS_DEFAULT_SERVER='https://mirror.cachyos.org/repo/$arch/$repo'
+# shellcheck disable=SC2016
 ARCH_DEFAULT_SERVER='https://geo.mirror.pkgbuild.com/$repo/os/$arch'
 
 syncdb_cleanup() {
