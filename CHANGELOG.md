@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- setup: replacing `nvidia-open-dkms` (or the closed NVIDIA packages) failed with
+  "unresolvable package conflicts", because the full upgrade made the old package an
+  upgrade target too. It is now excluded from the upgrade (`--ignore`), so pacman offers to
+  remove it in the same transaction that installs the precompiled modules.
 - setup: moving the ESP from `/boot/efi` failed after mounting it at `/boot` when the ESP
   had been backed up before (`install: cannot stat .../backup/.../boot/vmlinuz-...`): the
   backup of `/boot` gets a numbered name (`boot.2`) and the copies now use it. A rerun

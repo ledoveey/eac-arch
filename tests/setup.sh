@@ -177,8 +177,10 @@ pacman-key --lsign-key $KEY
 umount /boot/efi
 systemctl daemon-reload
 mount /boot
-pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open nvidia-open
+pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-open-dkms linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open nvidia-open
 bootctl install" "$(cat "$d/commands" 2>/dev/null)"
+check_true "grub: plan names the replaced package" grep -q 'replacing nvidia-open-dkms in the same transaction (pacman asks; answer y)' "$d/log"
+check_true "grub: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-open-dkms' "$d/log"
 check_true "grub: system pacman.conf has the IgnorePkg block" \
     grep -qx 'IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx systemd-boot-cachyos-signed cachyos-eac-signing-key' "$r/etc/pacman.conf"
 check_true "grub: system pacman.conf has no [cachyos]" test -z "$(grep -x '\[cachyos\]' "$r/etc/pacman.conf" || true)"
