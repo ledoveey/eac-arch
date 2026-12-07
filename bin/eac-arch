@@ -42,10 +42,6 @@ changes your boot chain and Secure Boot keys.
 EOF
 }
 
-not_implemented() {
-    die "'$1' is not implemented yet (planned for milestone $2)." 3
-}
-
 main() {
     local cmd=""
     while [ $# -gt 0 ]; do
@@ -75,7 +71,14 @@ main() {
             # shellcheck source=../lib/rollback.sh
             . "$EAC_ARCH_LIB/rollback.sh"
             cmd_rollback "$@" ;;
-        update|status) not_implemented "$cmd" 3 ;;
+        update)
+            # shellcheck source=../lib/update.sh
+            . "$EAC_ARCH_LIB/update.sh"
+            cmd_update "$@" ;;
+        status)
+            # shellcheck source=../lib/status.sh
+            . "$EAC_ARCH_LIB/status.sh"
+            cmd_status "$@" ;;
         *) err "unknown command: $cmd"; usage >&2; exit 2 ;;
     esac
 }
