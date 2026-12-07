@@ -4,10 +4,10 @@ Run games protected by **Easy Anti-Cheat Linux v2** on **plain Arch Linux**, usi
 signed EAC kernel and boot loader that CachyOS publishes, without turning your system
 into CachyOS.
 
-> **Status: experimental, work in progress.** `eac-arch check` is read-only and safe on
-> any machine, and so is `eac-arch --dry-run setup`. `eac-arch setup` phase 1 exists and
-> changes your boot chain (it does not touch Secure Boot keys); phase 2, `update` and
-> `rollback` are not implemented yet. Read [Disclaimer](#disclaimer).
+> **Status: experimental, work in progress, not yet tested on real hardware.**
+> `eac-arch check` is read-only and safe on any machine, and so is
+> `eac-arch --dry-run setup`. `eac-arch setup` changes your boot chain and Secure Boot keys.
+> `update` and `rollback` are not implemented yet. Read [Disclaimer](#disclaimer).
 
 ## Try the check
 
@@ -21,24 +21,35 @@ sudo bin/eac-arch check         # optional: also reads what only root can; never
 Exit code: `0` ready or already set up, `10` ready with changes, `20` unsupported.
 `--porcelain` prints one `level<TAB>area<TAB>id` line per finding for scripts.
 
-## Setup, phase 1
+## Setup
 
 ```sh
-bin/eac-arch --dry-run setup    # the full plan: every file diff and command, changes nothing
-sudo bin/eac-arch setup         # asks once (type "setup"), then runs phase 1
+bin/eac-arch --dry-run setup    # the plan of the next run: every file diff and command
+sudo bin/eac-arch setup         # asks once, then runs; run it again after each reboot
 ```
 
-Phase 1 refuses machines that `check` marks unsupported, then: backups to
-`/var/lib/eac-arch/backup/`, `[cachyos]` in `/etc/eac-arch/pacman.conf`, the CachyOS key,
-a database sync and a version-pin check (it stops with exit code `21` if CachyOS has not
-caught up with Arch yet), the ESP moved to `/boot` if needed, the EAC packages in one
-full-upgrade transaction, the CachyOS-signed systemd-boot, the `CachyOS (EAC)` entry
-(`loader/entries/cachyos-eac.conf`, same options as the CachyOS wiki), entries for your
-normal kernels, a static verification, and the steps for the firmware visit. Every change
-is recorded in `/var/lib/eac-arch/journal` for the later `rollback`.
+`setup` remembers where it stopped (`/var/lib/eac-arch/state`) and continues there:
 
-Until phase 2 exists, do not clear your Secure Boot keys unless you enroll keys by hand
-following the CachyOS wiki.
+1. **First run** (type `setup` to confirm). Refuses machines that `check` marks
+   unsupported, then: backups to `/var/lib/eac-arch/backup/`, `[cachyos]` in
+   `/etc/eac-arch/pacman.conf`, the CachyOS key, a database sync and a version-pin check
+   (it stops with exit code `21` if CachyOS has not caught up with Arch yet), the ESP moved
+   to `/boot` if needed, the EAC packages in one full-upgrade transaction, the
+   CachyOS-signed systemd-boot, the `CachyOS (EAC)` entry (`loader/entries/cachyos-eac.conf`,
+   same options as the CachyOS wiki), entries for your normal kernels, a static
+   verification, and vendor-specific steps for the firmware visit.
+2. **Firmware visit** (you): clear the Secure Boot keys and enable Secure Boot.
+3. **Second run** (type `enroll`). Needs a boot through systemd-boot with the firmware in
+   Setup Mode (exit code `6` otherwise, with the firmware steps). `sbctl create-keys`,
+   `sbctl enroll-keys --microsoft --custom` (plus `--firmware-builtin` where the firmware
+   has default keys and the vendor allows it), `sbctl sign -s` for your normal kernel or
+   unified kernel image, then it checks db and the signatures. Without Setup Mode but with
+   existing sbctl keys, it only appends the CachyOS EAC CA, as `eac-setup` does.
+4. **Third run**, after rebooting into your normal kernel: confirms Secure Boot is
+   enforced, and tells you how to boot the EAC entry once
+   (`systemctl reboot --boot-loader-entry=cachyos-eac.conf`).
+
+Every change is recorded in `/var/lib/eac-arch/journal` for the later `rollback`.
 
 ## Why
 
@@ -70,15 +81,15 @@ In priority order:
    `cachyos-settings` (it changes sysctl, udev, zram, journald and more), only the EAC
    packages. Your AUR packages keep updating.
 
-## How it will work
+## How it works
 
 | Step | What happens | Reboot |
 |---|---|---|
 | `eac-arch check` | Read-only report and verdict: *ready*, *ready with changes* (listed), or *unsupported* (why). | – |
 | `eac-arch setup`, phase 1 | Asks every question, then: backups, `[cachyos]` via a separate pacman config, EAC packages, boot loader, EAC boot entry, static verification. Stops before any risky step if a check fails. | → firmware |
 | Firmware (you) | Vendor-specific instructions: clear the Secure Boot keys (Setup Mode) **and** enable Secure Boot in the same visit. | → Linux |
-| Phase 2 (resumes automatically) | Confirms the new boot loader is running, enrolls keys (yours + Microsoft + CachyOS EAC CA), signs your normal kernel/UKI, verifies. | 2 |
-| Normal boot check | Secure Boot enforced, your usual kernel boots. Offers the EAC boot. | 3 |
+| Phase 2 (`setup` again) | Confirms the new boot loader is running, enrolls keys (yours + Microsoft + CachyOS EAC CA), signs your normal kernel/UKI, verifies. | 2 |
+| Normal boot check (`setup` again) | Secure Boot enforced, your usual kernel boots. Offers the EAC boot. | 3 |
 | EAC boot | Runs `eac-status` and reports. | – |
 
 Afterwards:

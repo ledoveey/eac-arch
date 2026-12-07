@@ -14,6 +14,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   installs the EAC packages in one full-upgrade transaction, installs the CachyOS-signed
   systemd-boot and the `CachyOS (EAC)` entry, verifies, and prints vendor-specific
   firmware steps (new `firmware=` quirk key). Secure Boot keys are not touched.
+- `eac-arch setup`, phase 2 and finish: after the firmware visit, enrolls your own keys,
+  Microsoft's and the CachyOS EAC CA with sbctl (or appends only the CA when sbctl keys
+  already exist outside Setup Mode), signs the normal kernels or UKIs with `sbctl sign -s`,
+  verifies db and the signatures; a third run confirms Secure Boot is enforced. Each run
+  resumes from `/var/lib/eac-arch/state`.
 - Actions layer (`lib/actions.sh`): every system change honours `--dry-run`, is backed
   up and recorded in a journal for the later `rollback`.
 - Setup tests on synthetic machines; commands go to a log instead of running.
