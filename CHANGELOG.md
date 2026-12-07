@@ -29,6 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   new signed systemd-boot to the ESP and verifies the EAC boot path.
 - `eac-arch status`: setup phase, next step, Secure Boot state and journal size, without
   root; `--porcelain`.
+- Boot entries load the CPU's microcode image (`amd-ucode.img` / `intel-ucode.img`) as the
+  first initrd when it is in `/boot`; the verification checks that every initrd of the EAC
+  entry exists on the ESP.
 - Actions layer (`lib/actions.sh`): every system change honours `--dry-run`, is backed
   up and recorded in a journal for the later `rollback`.
 - Setup tests on synthetic machines; commands go to a log instead of running.

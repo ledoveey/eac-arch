@@ -124,13 +124,15 @@ build "$d" fresh-grub-nvidia fresh_grub_root
 rc=$(run_setup "$d" setup)
 check_eq "grub: rc" 0 "$rc"
 r="$d/root"
-check_eq "grub: EAC entry" "title   CachyOS (EAC)
+check_eq "grub: EAC entry (AMD microcode first)" "title   CachyOS (EAC)
 linux   /vmlinuz-linux-cachyos-eac
+initrd  /amd-ucode.img
 initrd  /initramfs-linux-cachyos-eac.img
 options cryptdevice=PARTUUID=$FX_ZERO_UUID:root root=/dev/mapper/root rw lockdown=integrity lsm=landlock,lockdown,yama,integrity,bpf iommu.passthrough=0 intel_iommu=on module.sig_enforce=1 sysctl.kernel.kexec_load_disabled=1" \
     "$(cat "$r/boot/loader/entries/cachyos-eac.conf" 2>/dev/null)"
-check_eq "grub: normal entry (microcode hook: no ucode initrd)" "title   Arch Linux (linux)
+check_eq "grub: normal entry (AMD microcode first)" "title   Arch Linux (linux)
 linux   /vmlinuz-linux
+initrd  /amd-ucode.img
 initrd  /initramfs-linux.img
 options cryptdevice=PARTUUID=$FX_ZERO_UUID:root root=/dev/mapper/root rw" \
     "$(cat "$r/boot/loader/entries/arch-linux.conf" 2>/dev/null)"
@@ -627,6 +629,28 @@ check_eq "status after phase 1, as a normal user: rc" 0 "$rc"
 check_true "status after phase 1: phase" grep -qx 'Setup:        phase 1 done' "$d/log"
 check_true "status after phase 1: next step" grep -q '^Next:         firmware visit' "$d/log"
 check_true "status after phase 1: journal" grep -qE '^Journal:      [0-9]+ entries' "$d/log"
+
+# --- 16. Microcode in the EAC entry --------------------------------------------
+both_ucode() {
+    laptop_pins_match
+    fx_sparse /boot/intel-ucode.img 8M
+    fx_sparse /boot/amd-ucode.img 100K
+}
+d="$tmp/ucode"
+build "$d" laptop-sdboot-hybrid both_ucode
+rc=$(run_setup "$d" setup)
+check_eq "ucode: rc" 0 "$rc"
+check_eq "ucode: only the image for this CPU (Intel), before the initramfs" "initrd  /intel-ucode.img
+initrd  /initramfs-linux-cachyos-eac.img" "$(grep '^initrd' "$d/root/boot/loader/entries/cachyos-eac.conf")"
+# Unknown CPU vendor: every image present is used.
+d="$tmp/ucode-vendor"
+build "$d" laptop-sdboot-hybrid both_ucode
+sed -i 's/^vendor_id.*/vendor_id\t: ExampleVendor/' "$d/root/proc/cpuinfo"
+rm -f "$d/root/boot/amd-ucode.img"
+rc=$(run_setup "$d" setup)
+check_eq "ucode unknown vendor: every image present is listed" "initrd  /intel-ucode.img
+initrd  /initramfs-linux-cachyos-eac.img" "$(grep '^initrd' "$d/root/boot/loader/entries/cachyos-eac.conf")"
+check_eq "ucode unknown vendor: rc" 0 "$rc"
 
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then

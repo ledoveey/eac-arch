@@ -52,13 +52,34 @@ cmdline_has_root() {
     return 1
 }
 
-has_microcode_hook() {
-    local vars
-    vars=$(mkinitcpio_vars 2>/dev/null || true)
-    case " $(sed -n 's/^HOOKS //p' <<< "$vars") " in
-        *" microcode "*) return 0 ;;
+ucode_images() {
+    # Microcode images for this CPU that exist in /boot (amd-ucode /
+    # intel-ucode), names only. Each boot entry loads them as the first
+    # initrd: the kernel applies microcode only from the first early cpio,
+    # and with mkinitcpio's microcode hook it is also inside the initramfs,
+    # where loading it twice is harmless. Without a known CPU vendor, every
+    # image present is listed (the kernel ignores a foreign vendor's one).
+    local vendor imgs u
+    vendor=$(sys_cat /proc/cpuinfo 2>/dev/null | sed -n 's/^vendor_id[[:space:]]*:[[:space:]]*//p' | head -n1 || true)
+    case "$vendor" in
+        AuthenticAMD) imgs=amd-ucode.img ;;
+        GenuineIntel) imgs=intel-ucode.img ;;
+        *) imgs="intel-ucode.img amd-ucode.img" ;;
     esac
-    return 1
+    for u in $imgs; do
+        if [ -f "$(sysfile "/boot/$u")" ]; then
+            printf '%s\n' "$u"
+        fi
+    done
+}
+
+ucode_initrd_lines() {
+    local u
+    while IFS= read -r u; do
+        if [ -n "$u" ]; then
+            printf 'initrd  /%s\n' "$u"
+        fi
+    done < <(ucode_images)
 }
 
 setup_bootloader_preflight() {
@@ -108,16 +129,19 @@ _entry_for_kernel() {
 }
 
 setup_entries() {
-    local cmdline base k preset uki entry u first=""
+    local cmdline base k preset uki entry first=""
     cmdline=$(sys_first_line /proc/cmdline)
     base=$(base_cmdline "$cmdline")
 
     info "Writing the EAC boot entry $EAC_ENTRY"
     act_mkdir /boot/loader/entries
-    printf 'title   CachyOS (EAC)\nlinux   %s\ninitrd  %s\noptions %s\n' \
-        "$EAC_KERNEL" "$EAC_INITRD" "$(eac_cmdline "$cmdline")" | act_write "$EAC_ENTRY" 644
-    if ! has_microcode_hook; then
-        warn "mkinitcpio has no microcode hook: the EAC initramfs will not contain CPU microcode"
+    {
+        printf 'title   CachyOS (EAC)\nlinux   %s\n' "$EAC_KERNEL"
+        ucode_initrd_lines
+        printf 'initrd  %s\noptions %s\n' "$EAC_INITRD" "$(eac_cmdline "$cmdline")"
+    } | act_write "$EAC_ENTRY" 644
+    if [ -z "$(ucode_images)" ]; then
+        warn "No CPU microcode image in /boot (amd-ucode / intel-ucode): the EAC boot gets microcode only if the initramfs has it"
     fi
 
     # Entries for the normal kernels, unless systemd-boot finds them already
@@ -136,13 +160,7 @@ setup_entries() {
             entry="arch-$k.conf"
             {
                 printf 'title   Arch Linux (%s)\nlinux   /vmlinuz-%s\n' "$k" "$k"
-                if ! has_microcode_hook; then
-                    for u in intel-ucode.img amd-ucode.img; do
-                        if [ -f "$(sysfile "/boot/$u")" ]; then
-                            printf 'initrd  /%s\n' "$u"
-                        fi
-                    done
-                fi
+                ucode_initrd_lines
                 printf 'initrd  /initramfs-%s.img\noptions %s\n' "$k" "$base"
             } | act_write "/boot/loader/entries/$entry" 644
         fi
@@ -200,6 +218,12 @@ setup_verify() {
         bad=1
     fi
     if entry=$(sys_cat "$EAC_ENTRY"); then
+        while IFS= read -r f; do
+            if [ ! -f "$(sysfile "/boot$f")" ]; then
+                err "$EAC_ENTRY loads /boot$f, which is missing"
+                bad=1
+            fi
+        done < <(sed -n 's/^initrd[[:space:]]\{1,\}//p' <<< "$entry")
         for r in "${EAC_REQ[@]}"; do
             case " $(sed -n 's/^options //p' <<< "$entry") " in
                 *" $r "*) ;;
