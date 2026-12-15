@@ -103,7 +103,7 @@ sudo bin/eac-arch setup --accept-kernels-without-nvidia
 ```
 
 `--dry-run` shows that consent would be required. `update` applies the same rule when it
-replaces a 580xx DKMS package that was installed again after setup (same flag, same exit
+replaces an NVIDIA DKMS package that was installed again after setup (same flag, same exit
 codes). `dkms` itself stays installed; if nothing else uses it (`dkms status` lists no
 other modules), you can remove it by hand: `sudo pacman -Rns dkms`.
 
@@ -144,10 +144,17 @@ sudo bin/eac-arch rollback        # undoes the newest phase (type "rollback"); r
 
 `rollback` undoes the journal of the newest phase in reverse order: saved files are put
 back, new files and directories removed, and the recorded undo command of each step runs
-(`bootctl remove`, `pacman -Rns` of the packages setup added, the ESP moved back, the
-CachyOS key deleted). After moving the ESP back it copies your installed kernels back to
-the old `/boot` and runs `mkinitcpio -P`. If it stops half way, the next run continues
-where it stopped.
+(`bootctl remove`, `pacman -Rns` of the packages setup added, together with the packages
+it recorded as installed from `[cachyos]`, the ESP moved back, the CachyOS key deleted).
+After moving the ESP back it copies your installed kernels back to the old `/boot` and
+runs `mkinitcpio -P`. If it stops half way, the next run continues where it stopped.
+
+The NVIDIA user space you had before setup stays: before its transaction, setup marks the
+NVIDIA user-space packages it keeps (for example `nvidia-580xx-utils` when it replaces
+`nvidia-580xx-dkms`) as explicitly installed if they were installed as dependencies, so
+`pacman -Rns` of the EAC packages does not take them along; rollback restores their install
+reason afterwards. The NVIDIA packages that setup replaced are not reinstalled (they may
+come from the AUR): rollback names them so you can reinstall them.
 
 Two things it cannot undo from Linux, and says so: enrolled Secure Boot keys (use "Restore
 factory keys" in the firmware) and the system upgrade done with the EAC packages. Undoing
@@ -205,9 +212,16 @@ Afterwards:
   (`/var/lib/eac-arch/checkdb`, like `checkupdates`), so a refused update never leaves
   `/var/lib/pacman/sync` half updated. It never forces. A new signed systemd-boot is
   copied to the ESP afterwards. An `IgnorePkg` block written by an older eac-arch is
-  brought up to date. If `nvidia-580xx-dkms` or `nvidia-580xx-open-dkms` was installed
-  again on a 580xx GPU, update replaces it with the EAC 580xx module after the same
-  consent as setup (`--accept-kernels-without-nvidia`, exit codes `4` and `7`).
+  brought up to date. If an NVIDIA DKMS package was installed again after setup
+  (`nvidia-open-dkms` on Turing and newer, `nvidia-580xx-dkms` or `nvidia-580xx-open-dkms`
+  on any NVIDIA GPU), update brings the EAC NVIDIA module back and replaces it in the same
+  transaction, with the same plan as setup (precompiled `nvidia-open` / `nvidia-open-lts`,
+  the 580xx user space swapped on Turing), after the same consent
+  (`--accept-kernels-without-nvidia`, exit codes `4` and `7`). An NVIDIA driver that setup
+  would refuse (see [Known limitations](#known-limitations-expected)) makes update stop
+  with exit code `20` before changing anything. Packages that setup installed from
+  `[cachyos]` besides the EAC packages (see below) are upgraded from `[cachyos]` in the
+  same transaction, so their version pins keep matching.
 - `eac-arch status` (no root needed) shows the setup phase, the next step and the Secure
   Boot state; `--porcelain` for scripts.
 - `eac-arch rollback` undoes the migration phase by phase (implemented, see [Rollback](#rollback)).
@@ -224,6 +238,16 @@ one boot, when you want to play.
   `cachyos-eac-signing-key`; they also exist, unsigned, in the AUR) and nothing else, so
   plain `pacman -Syu` and AUR helpers keep working as before and leave the EAC packages
   alone.
+- When the EAC packages need packages that only `[cachyos]` has (on Maxwell to Volta
+  without `nvidia-580xx-utils`: `nvidia-580xx-utils`, `opencl-nvidia-580xx` and their
+  `lib32-` packages, all from `[cachyos]`), setup and update record them in
+  `/var/lib/eac-arch/cachyos-packages` (root only). Recorded packages are upgraded from
+  `[cachyos]` by `eac-arch update` (not ignored like your AUR packages), are added to the
+  `IgnorePkg` block of `/etc/pacman.conf` (so AUR helpers leave them alone too), and are
+  removed by rollback. On a machine set up by an older eac-arch, update infers the record
+  only for packages installed with a verified signature, built by the `[cachyos]`
+  packager and at the `[cachyos]` version; for others it explains how to record them, and
+  a package built from the AUR is never taken for a `[cachyos]` one.
 - Installs `linux-cachyos-eac`, `systemd-boot-cachyos-signed`, `cachyos-eac-signing-key`,
   and the matching EAC NVIDIA module if you have an NVIDIA GPU, plus `sbctl`,
   `sbsigntools` and `tpm2-tools` from Arch.
@@ -267,7 +291,16 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
   `nvidia-580xx-dkms` and `nvidia-580xx-open-dkms` conflict with the EAC 580xx module
   (`NVIDIA-MODULE`), so setup replaces them in the same transaction (pacman asks; answer
   y), and update does the same if one was installed again later; `nvidia-580xx-utils`
-  stays. Neither Arch nor `[cachyos]` has a precompiled 580xx module for `linux`,
+  stays. A Maxwell to Volta GPU still on the **current** NVIDIA branch (`nvidia-utils`,
+  `nvidia-dkms`, `nvidia-open`, ...) is refused: `check` reports a blocker and setup and
+  update stop before changing anything (exit code `20`). The 580xx module needs
+  `nvidia-580xx-utils`, which conflicts with `nvidia-utils`, and the current branch no
+  longer supports these GPUs; switch to the 580xx branch first (for example
+  `nvidia-580xx-dkms` and `nvidia-580xx-utils` from the AUR), reboot, and run `check`
+  again. The 580xx paths that install 32-bit packages need `[multilib]`: the Turing swap
+  of `lib32-nvidia-580xx-utils` / `lib32-opencl-nvidia-580xx`, and `nvidia-580xx-utils`
+  from `[cachyos]` (it depends on its `lib32-` packages). With `[multilib]` disabled,
+  `check` reports a blocker and setup and update stop before installing anything. Neither Arch nor `[cachyos]` has a precompiled 580xx module for `linux`,
   `linux-lts` and the other Arch kernels, so **your normal kernels boot without the NVIDIA
   driver afterwards** (nouveau). setup and update need your consent for that, see
   [Kernels that lose the NVIDIA driver](#kernels-that-lose-the-nvidia-driver).
@@ -292,9 +325,14 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
 | r8125 (out-of-tree Realtek RTL8125 driver) and `linux-cachyos-eac-r8125` | no | yes |
 | Maxwell to Volta with `linux-cachyos-eac-nvidia-580xx` | no | yes |
 | Turing or newer on 580xx: driver 580 → 620 swap incl. `lib32-`, OpenCL and settings packages | no | yes |
+| Packages installed from `[cachyos]` (record, upgrade by update, removal by rollback, inference for older setups) | no | yes |
+| update replacing a reinstalled `nvidia-open-dkms` on Turing and newer | no | yes |
+| Rollback keeping the NVIDIA user space from before setup (`pacman -D`) | no | yes |
+| Refusals: Maxwell to Volta on the current NVIDIA branch, 580xx paths with `[multilib]` disabled | no | yes |
 
-ZFS, r8125 and all NVIDIA 580xx handling were only tested on simulated machines (the
-synthetic tests), never on real hardware.
+ZFS, r8125 and all NVIDIA 580xx handling, the record of packages installed from
+`[cachyos]` and the rollback of the NVIDIA user space were only tested on simulated
+machines (the synthetic tests), never on real hardware.
 
 Reports from other machines, working or not, are welcome: open an issue with the output of
 `eac-arch check`, and say how far you got (setup phase, game). Read the output before

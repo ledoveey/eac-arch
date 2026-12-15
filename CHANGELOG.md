@@ -11,7 +11,11 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 > path (a Turing or newer GPU on `nvidia-580xx-dkms` / `nvidia-580xx-open-dkms`: driver
 > 580 swapped for the current 620 branch, including `nvidia-580xx-utils`,
 > `lib32-nvidia-580xx-utils`, `opencl-nvidia-580xx`, `lib32-opencl-nvidia-580xx`,
-> `nvidia-580xx-settings` and `libxnvctrl-580xx`) is **untested on real hardware**.
+> `nvidia-580xx-settings` and `libxnvctrl-580xx`) is **untested on real hardware**. The
+> same holds for the record of packages installed from `[cachyos]` (and its inference for
+> older setups), update replacing a reinstalled `nvidia-open-dkms`, rollback keeping the
+> NVIDIA user space (`pacman -D`), and the new refusals for Maxwell to Volta on the
+> current NVIDIA branch and for 580xx paths with `[multilib]` disabled.
 
 ### Changed
 
@@ -32,6 +36,16 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   changes nothing, unless `--accept-kernels-without-nvidia` is given. update applies the
   same rule when it replaces a 580xx DKMS package. `--dry-run` says that consent would be
   required.
+- `update` can now exit with code `20` (nothing changed) when the installed NVIDIA driver
+  is one setup would refuse, for example the current branch on a Maxwell to Volta GPU or a
+  580xx swap that needs a disabled `[multilib]`.
+- setup marks the NVIDIA user-space packages it keeps and that were installed as
+  dependencies (for example `nvidia-580xx-utils` next to the replaced
+  `nvidia-580xx-dkms`) as explicitly installed (`pacman -D --asexplicit`, journaled);
+  rollback restores the install reason.
+- Packages that setup installed from `[cachyos]` besides the EAC packages are listed in
+  the eac-arch `IgnorePkg` block of `/etc/pacman.conf` too, so AUR helpers leave them
+  alone like the EAC packages.
 - `check` reports those kernels in one line of the new level `consent` (`[ASK!]`, porcelain
   `consent<TAB>gpu<TAB>nvidia.kernels-without-nvidia`) that names the kernels and the flag,
   instead of one `nvidia.no-precompiled.<kernel>` warning per kernel. The verdict and exit
@@ -111,6 +125,44 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pins fit.
 - After setup replaced a 580xx DKMS package, `check` warned that the EAC boot would use
   nouveau; it now notes that only the EAC boot has the NVIDIA driver.
+
+- On Maxwell to Volta GPUs without `nvidia-580xx-utils`, setup installed it (with
+  `opencl-nvidia-580xx` and the `lib32-` packages) from `[cachyos]` along with the EAC
+  580xx module. Those packages are foreign to `/etc/pacman.conf`, so the eac-arch config
+  ignored them like AUR packages, and every later update stopped on the
+  `nvidia-580xx-utils` pin once CachyOS moved on. setup and update now record what they
+  installed from `[cachyos]` (`/var/lib/eac-arch/cachyos-packages`, written atomically,
+  root only); update upgrades recorded packages from `[cachyos]` with the module and
+  checks the pin against the `[cachyos]` build; rollback removes them in the same
+  `pacman -Rns`. For machines set up before, update infers the record only for packages
+  installed with a verified signature, built by the `[cachyos]` packager and at the
+  `[cachyos]` version, and explains how to record others; local (AUR) builds never count.
+  `check` no longer reports such a package as an AUR pin mismatch (blocker) or as an AUR
+  package that also exists in `[cachyos]`.
+- On Maxwell to Volta GPUs with the current NVIDIA branch (`nvidia-utils` with
+  `nvidia-dkms`, `nvidia-open`, ...), check reported an "untested combination" (or even a
+  replaceable `nvidia-open-dkms`) and setup's transaction then failed in phase 1:
+  `linux-cachyos-eac-nvidia-580xx` needs `nvidia-580xx-utils`, which conflicts with
+  `nvidia-utils`. The current branch no longer supports these GPUs and `nvidia-dkms` is
+  gone from `[extra]`, so there is no unambiguous replacement: check now reports a blocker
+  telling you to switch to the 580xx branch first, and setup and update refuse before
+  changing anything.
+- When `nvidia-open-dkms` (or another NVIDIA DKMS package) was installed again after
+  setup on a Turing or newer GPU, it took the place of `linux-cachyos-eac-nvidia-open` and
+  update only ran a plain upgrade, leaving the EAC boot without its NVIDIA module. update
+  now brings the module back and replaces the DKMS package in the same transaction, with
+  the same plan and consent as setup.
+- Rollback could remove `nvidia-580xx-utils` (and other NVIDIA user space) with
+  `pacman -Rns` of the EAC packages when it had been installed as a dependency of the
+  replaced DKMS package, leaving no driver stack from before setup. It now stays, and
+  rollback names the packages setup replaced so you can reinstall them.
+- The Turing 580xx swap replaces `lib32-nvidia-580xx-utils` / `lib32-opencl-nvidia-580xx`
+  with packages that only `[multilib]` has; with `[multilib]` disabled, check said ready and
+  setup's transaction failed half way. check now reports a blocker, and setup and update
+  refuse before changing anything. The same applies on Maxwell to Volta when
+  `nvidia-580xx-utils` would come from `[cachyos]` (it depends on its `lib32-` packages):
+  check reports a blocker, and setup and update stop at the version pins before installing
+  anything.
 
 ### Added
 
