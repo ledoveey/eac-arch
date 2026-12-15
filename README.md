@@ -258,8 +258,9 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
   `nvidia-580xx-open-dkms` are replaced the same way, together with the installed 580xx
   user-space packages (`nvidia-580xx-utils` → `nvidia-utils`, and the `lib32-`, OpenCL
   and settings packages), because `linux-cachyos-eac-nvidia-open` needs the current
-  `nvidia-utils`; this is untested on real hardware. Pre-Turing cards (Maxwell to Volta) need
-  `linux-cachyos-eac-nvidia-580xx`, which is untested on real hardware. `check` reports a
+  `nvidia-utils`. **This Turing + 580xx path (driver 580 → 620, including the `lib32-`,
+  OpenCL and settings packages) is untested on real hardware.** Pre-Turing cards (Maxwell
+  to Volta) need `linux-cachyos-eac-nvidia-580xx`, which is untested on real hardware. `check` reports a
   blocker if `[cachyos]` does not provide it, or if its `nvidia-580xx-utils` pin does not
   match the installed `nvidia-580xx-utils` (from the AUR); setup and update check both
   again against fresh databases and stop before installing anything (exit code `21`).
@@ -287,6 +288,13 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
 | GRUB, an existing systemd-boot, Intel CPUs, ASUS / Gigabyte / MSI firmware steps | no | yes |
 | `rollback`, `update` | no | yes |
 | NVIDIA 580xx DKMS replaced (`nvidia-580xx-dkms`, `nvidia-580xx-open-dkms`; Maxwell to Volta and Turing), consent for kernels that lose the NVIDIA driver | no | yes |
+| ZFS (DKMS or prebuilt, ZFS root) and `linux-cachyos-eac-zfs` | no | yes |
+| r8125 (out-of-tree Realtek RTL8125 driver) and `linux-cachyos-eac-r8125` | no | yes |
+| Maxwell to Volta with `linux-cachyos-eac-nvidia-580xx` | no | yes |
+| Turing or newer on 580xx: driver 580 → 620 swap incl. `lib32-`, OpenCL and settings packages | no | yes |
+
+ZFS, r8125 and all NVIDIA 580xx handling were only tested on simulated machines (the
+synthetic tests), never on real hardware.
 
 Reports from other machines, working or not, are welcome: open an issue with the output of
 `eac-arch check`, and say how far you got (setup phase, game). Read the output before

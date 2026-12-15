@@ -6,6 +6,37 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+> **Testing status.** The ZFS, r8125 and NVIDIA 580xx handling below was only tested on
+> simulated machines (the synthetic test suite), not on real hardware. The Turing + 580xx
+> path (a Turing or newer GPU on `nvidia-580xx-dkms` / `nvidia-580xx-open-dkms`: driver
+> 580 swapped for the current 620 branch, including `nvidia-580xx-utils`,
+> `lib32-nvidia-580xx-utils`, `opencl-nvidia-580xx`, `lib32-opencl-nvidia-580xx`,
+> `nvidia-580xx-settings` and `libxnvctrl-580xx`) is **untested on real hardware**.
+
+### Changed
+
+- **Behavior change: setup and update can now stop and ask for consent.** On machines
+  where any installed kernel would lose its NVIDIA driver when the NVIDIA DKMS package is
+  replaced, setup (and update, when it replaces a 580xx DKMS package) changes nothing
+  until you consent: type `accept` at the prompt, or pass
+  `--accept-kernels-without-nvidia`. This includes plain `nvidia-open-dkms` users on
+  Turing and newer with an extra kernel such as `linux-zen`, which previously got only a
+  warning. Non-interactive runs (no terminal) without the flag now **exit with code `7`**
+  and change nothing; scripts and automation that run `eac-arch setup` or `update` must
+  add the flag. Declining at the prompt exits with code `4`.
+- When replacing an NVIDIA DKMS package leaves kernels without the NVIDIA driver
+  (Maxwell to Volta: every Arch kernel; Turing and newer: every kernel but `linux` and
+  `linux-lts`, for example `linux-zen`), setup no longer only warns and continues: it
+  lists those kernels and asks you to type `accept` before changing anything (any other
+  answer: exit code `4`). Without a terminal it stops with the new exit code `7` and
+  changes nothing, unless `--accept-kernels-without-nvidia` is given. update applies the
+  same rule when it replaces a 580xx DKMS package. `--dry-run` says that consent would be
+  required.
+- `check` reports those kernels in one line of the new level `consent` (`[ASK!]`, porcelain
+  `consent<TAB>gpu<TAB>nvidia.kernels-without-nvidia`) that names the kernels and the flag,
+  instead of one `nvidia.no-precompiled.<kernel>` warning per kernel. The verdict and exit
+  code are unchanged (ready with changes, `10`).
+
 ### Fixed
 
 - ZFS was only detected through DKMS (#1). A prebuilt module (`zfs-linux`,
@@ -66,21 +97,6 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   counterparts in the same transaction. Rollback leaves the new driver packages alone.
 - The `nvidia-open-dkms` change listed every installed kernel as getting a precompiled
   module; only `linux` and `linux-lts` do.
-
-### Changed
-
-- When replacing an NVIDIA DKMS package leaves kernels without the NVIDIA driver
-  (Maxwell to Volta: every Arch kernel; Turing and newer: every kernel but `linux` and
-  `linux-lts`, for example `linux-zen`), setup no longer only warns and continues: it
-  lists those kernels and asks you to type `accept` before changing anything (any other
-  answer: exit code `4`). Without a terminal it stops with the new exit code `7` and
-  changes nothing, unless `--accept-kernels-without-nvidia` is given. update applies the
-  same rule when it replaces a 580xx DKMS package. `--dry-run` says that consent would be
-  required.
-- `check` reports those kernels in one line of the new level `consent` (`[ASK!]`, porcelain
-  `consent<TAB>gpu<TAB>nvidia.kernels-without-nvidia`) that names the kernels and the flag,
-  instead of one `nvidia.no-precompiled.<kernel>` warning per kernel. The verdict and exit
-  code are unchanged (ready with changes, `10`).
 
 ### Added
 
