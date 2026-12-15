@@ -35,6 +35,7 @@ RB_RECORDS=()      # "<line>\t<record>" of the phase, newest first
 declare -A RB_UNDONE=()
 RB_ESP_OLD=""      # old ESP mount point, if phase 1 moved the ESP
 RB_PHASE=""        # phase being undone
+RB_REPLACED=""     # packages the phase replaced (journal note "replaced: ...")
 
 rollback_usage() {
     cat <<'EOF'
@@ -89,6 +90,7 @@ rb_load() {
     RB_RECORDS=()
     RB_UNDONE=()
     RB_ESP_OLD=""
+    RB_REPLACED=""
     j=$(sysfile "$EAC_ARCH_STATE_DIR/journal")
     if [ ! -f "$j" ]; then
         return 1
@@ -100,6 +102,11 @@ rb_load() {
             case "$(rb_unquote "${f[3]:-}")" in
                 "undone $phase "*)
                     RB_UNDONE[$(rb_unquote "${f[3]}" | awk '{ print $3 }')]=1 ;;
+                "replaced: "*)
+                    if [ "${f[1]:-}" = "$phase" ]; then
+                        RB_REPLACED=$(rb_unquote "${f[3]}")
+                        RB_REPLACED=${RB_REPLACED#replaced: }
+                    fi ;;
             esac
             continue
         fi
@@ -318,6 +325,19 @@ rb_kernels_back() {
     act_run - mkinitcpio -P
 }
 
+rb_replaced_note() {
+    # The NVIDIA packages setup replaced are not reinstalled (they may come
+    # from the AUR). The user space setup kept stays installed (it was
+    # marked explicitly installed before the transaction, see
+    # setup_keep_userspace).
+    if [ -z "$RB_REPLACED" ]; then
+        return 0
+    fi
+    printf '%s\n' "setup replaced these NVIDIA packages: $RB_REPLACED."
+    printf '%s\n' "Rollback does not reinstall them (they may come from the AUR). Reinstall them to get"
+    printf '%s\n' "your previous NVIDIA driver back on your normal kernels."
+}
+
 rb_preflight() {
     # rb_preflight <phase>: refuses (rc 6) when undoing now is unsafe.
     local kernel
@@ -393,6 +413,7 @@ cmd_rollback() {
         printf '%s\n' "use \"Restore factory keys\" / \"Install default Secure Boot keys\" in the firmware later."
     else
         printf '\n%s\n' "The system upgrade done together with the EAC packages stays."
+        rb_replaced_note
     fi
     if [ "$EAC_ARCH_DRY_RUN" -eq 0 ]; then
         if ! confirm "Roll back $phase now?" rollback; then
@@ -436,6 +457,7 @@ cmd_rollback() {
         act_remove "$EAC_CACHYOS_RECORD"
         act_remove "$EAC_ARCH_STATE_DIR/state"
         ok "Phase 1 rolled back: the system is back to its state before setup (except the upgrade)."
+        rb_replaced_note
         msg "Journal and backups stay in $EAC_ARCH_STATE_DIR."
     fi
 }

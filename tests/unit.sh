@@ -528,6 +528,24 @@ eq "nvidia plan: Pascal, 580xx dkms" "|nvidia-580xx-dkms" "$(nv_plan "$NVIDIA_58
 PKG_VERSION=()
 GPU_EAC_MODULE="" GPU_NVIDIA_GEN=""
 
+# setup_keep_userspace: kept NVIDIA user space installed as a dependency
+keep_probe() (
+    # keep_probe <deps> <replaced> <installed...>
+    local n deps=$1 replaced=$2
+    shift 2
+    fx_init "$(mktemp -d)"
+    EAC_ARCH_FIXTURES=$FX_CMD
+    printf '%s' "$deps" | tr ' ' '\n' | fx_cmd 0 pacman -Qqd
+    PKG_VERSION=()
+    for n in "$@"; do PKG_VERSION[$n]=1; done
+    read -r -a SETUP_REPLACED <<< "$replaced"
+    setup_keep_userspace
+)
+eq "keep: 580xx utils as a dependency" "nvidia-580xx-utils lib32-nvidia-580xx-utils" "$(keep_probe "nvidia-580xx-utils lib32-nvidia-580xx-utils dkms" nvidia-580xx-dkms nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils dkms)"
+eq "keep: explicitly installed" "" "$(keep_probe "dkms" nvidia-580xx-dkms nvidia-580xx-dkms nvidia-580xx-utils)"
+eq "keep: replaced user space is not kept" "" "$(keep_probe "nvidia-580xx-utils" "nvidia-580xx-dkms nvidia-580xx-utils" nvidia-580xx-dkms nvidia-580xx-utils)"
+eq "keep: current nvidia-utils" "nvidia-utils" "$(keep_probe "nvidia-utils" nvidia-open-dkms nvidia-open-dkms nvidia-utils)"
+
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

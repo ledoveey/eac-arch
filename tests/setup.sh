@@ -2085,6 +2085,44 @@ check_eq "update turing plain: rc" 0 "$rc"
 check_eq "update turing plain: plain upgrade" "pacman --config /etc/eac-arch/pacman.conf -Syu" "$(cat "$d/commands" 2>/dev/null)"
 show_log_on_fail "$before" "$d"
 
+# --- 31. Rollback keeps the NVIDIA user space from before setup -------------------
+# Pascal with nvidia-580xx-dkms and nvidia-580xx-utils, the latter installed
+# as its dependency. setup replaces the DKMS package; without care, rollback's
+# pacman -Rns of the EAC 580xx module would take nvidia-580xx-utils with it.
+nv580_utils_dep() {
+    nv580_fstab
+    printf 'nvidia-580xx-utils\n' | fx_cmd 0 pacman -Qqd
+}
+d="$tmp/rb-keep"
+before=$fail
+build "$d" nvidia-580xx nv580_utils_dep
+rc=$(run_setup_args "$d" setup "$ACCEPT")
+check_eq "rollback keep: setup rc" 0 "$rc"
+check_eq "rollback keep: kept user space marked explicit before the transaction" "pacman -D --asexplicit nvidia-580xx-utils
+$nv580_pkg_line" "$(grep -e '^pacman -D' -e '-Syu' "$d/commands")"
+check_true "rollback keep: says so" grep -q 'Keeping your NVIDIA user space (nvidia-580xx-utils)' "$d/log"
+: > "$d/commands"
+rc=$(run_rollback "$d" rollback)
+check_eq "rollback keep: rc" 0 "$rc"
+check_eq "rollback keep: EAC packages removed, then the install reason restored" "pacman -Rns linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx
+pacman -D --asdeps nvidia-580xx-utils" "$(grep '^pacman ' "$d/commands")"
+check_true "rollback keep: nvidia-580xx-utils not removed" test -z "$(grep -e '-Rns.*nvidia-580xx-utils' "$d/commands" || true)"
+check_true "rollback keep: names the replaced package to reinstall" grep -q 'setup replaced these NVIDIA packages: nvidia-580xx-dkms' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Explicitly installed user space needs nothing.
+nv580_utils_explicit() {
+    nv580_fstab
+    printf '' | fx_cmd 0 pacman -Qqd
+}
+d="$tmp/rb-keep-explicit"
+before=$fail
+build "$d" nvidia-580xx nv580_utils_explicit
+rc=$(run_setup_args "$d" setup "$ACCEPT")
+check_eq "rollback keep explicit: setup rc" 0 "$rc"
+check_true "rollback keep explicit: no install reason change" test -z "$(grep '^pacman -D' "$d/commands" || true)"
+show_log_on_fail "$before" "$d"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

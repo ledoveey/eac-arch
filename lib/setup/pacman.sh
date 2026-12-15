@@ -651,9 +651,33 @@ setup_ignore_args() {
     done
 }
 
+setup_keep_userspace() {
+    # NVIDIA user-space packages installed before setup that the transaction
+    # keeps, and that were installed as dependencies (pacman -Qqd), space
+    # separated. Once the DKMS package that needed them is replaced, only
+    # the EAC NVIDIA module needs them, and rollback's pacman -Rns would
+    # remove them with it: the driver stack from before setup would be gone.
+    local deps pair p out=""
+    deps=$(cmd_output pacman -Qqd 2>/dev/null || true)
+    for pair in $NVIDIA_580XX_USERSPACE; do
+        for p in "${pair%%:*}" "${pair#*:}"; do
+            if ! pkg_installed "$p"; then
+                continue
+            fi
+            case " ${SETUP_REPLACED[*]} " in
+                *" $p "*) continue ;;
+            esac
+            if grep -qxF -- "$p" <<< "$deps"; then
+                out="$out $p"
+            fi
+        done
+    done
+    printf '%s' "${out# }"
+}
+
 setup_packages() {
-    local p new="" undo=-
-    local -a ignore=()
+    local p new="" undo=- keep
+    local -a ignore=() keep_a=()
     setup_package_list
     # Undo removes only packages this step added; replaced NVIDIA packages
     # need a manual swap back, so their replacements are left out.
@@ -675,7 +699,19 @@ setup_packages() {
     if [ "${#SETUP_REPLACED[@]}" -gt 0 ]; then
         info "Replaced in the same transaction: ${SETUP_REPLACED[*]}. Pacman asks \"Remove ...? [y/N]\" for each: answer y. Answering n cancels the whole transaction; nothing changes."
     fi
+    # Kept user space: explicitly installed from now on, so rollback's
+    # pacman -Rns leaves it in place; rollback then restores the install
+    # reason (journaled before the transaction, so undone after it).
+    keep=$(setup_keep_userspace)
+    if [ -n "$keep" ]; then
+        read -r -a keep_a <<< "$keep"
+        info "Keeping your NVIDIA user space ($keep): marked as explicitly installed, so rollback does not remove it with the EAC packages"
+        act_run "pacman -D --asdeps $keep" pacman -D --asexplicit "${keep_a[@]}"
+    fi
     act_run "$undo" \
         pacman --config "$EAC_PACMAN_CONF" -Syu --needed "${ignore[@]}" "${SETUP_PACKAGES[@]}"
+    if [ "${#SETUP_REPLACED[@]}" -gt 0 ]; then
+        act_note "replaced: ${SETUP_REPLACED[*]}"
+    fi
     cachyos_record_transaction
 }
