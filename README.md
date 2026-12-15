@@ -153,7 +153,7 @@ The NVIDIA user space you had before setup stays: before its transaction, setup 
 NVIDIA user-space packages it keeps (for example `nvidia-580xx-utils` when it replaces
 `nvidia-580xx-dkms`) as explicitly installed if they were installed as dependencies, so
 `pacman -Rns` of the EAC packages does not take them along; rollback restores their install
-reason afterwards. The NVIDIA packages that setup replaced are not reinstalled (they may
+reason afterwards (if setup's transaction is declined, at once). The NVIDIA packages that setup replaced are not reinstalled (they may
 come from the AUR): rollback names them so you can reinstall them.
 
 Two things it cannot undo from Linux, and says so: enrolled Secure Boot keys (use "Restore
@@ -244,10 +244,12 @@ one boot, when you want to play.
   `/var/lib/eac-arch/cachyos-packages` (root only). Recorded packages are upgraded from
   `[cachyos]` by `eac-arch update` (not ignored like your AUR packages), are added to the
   `IgnorePkg` block of `/etc/pacman.conf` (so AUR helpers leave them alone too), and are
-  removed by rollback. On a machine set up by an older eac-arch, update infers the record
-  only for packages installed with a verified signature, built by the `[cachyos]`
-  packager and at the `[cachyos]` version; for others it explains how to record them, and
-  a package built from the AUR is never taken for a `[cachyos]` one.
+  removed by rollback (except those other installed packages still need; rollback names
+  them). On a machine set up by an older eac-arch, update infers the record only for
+  packages the installed EAC packages depend on in `[cachyos]`, installed with a verified
+  signature, built by the `[cachyos]` packager and at the `[cachyos]` version; for others
+  it explains how to record them. A package built from the AUR is never taken for a
+  `[cachyos]` one, also when it was recorded before and rebuilt from the AUR since.
 - Installs `linux-cachyos-eac`, `systemd-boot-cachyos-signed`, `cachyos-eac-signing-key`,
   and the matching EAC NVIDIA module if you have an NVIDIA GPU, plus `sbctl`,
   `sbsigntools` and `tpm2-tools` from Arch.

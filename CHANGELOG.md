@@ -134,9 +134,12 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   installed from `[cachyos]` (`/var/lib/eac-arch/cachyos-packages`, written atomically,
   root only); update upgrades recorded packages from `[cachyos]` with the module and
   checks the pin against the `[cachyos]` build; rollback removes them in the same
-  `pacman -Rns`. For machines set up before, update infers the record only for packages
-  installed with a verified signature, built by the `[cachyos]` packager and at the
-  `[cachyos]` version, and explains how to record others; local (AUR) builds never count.
+  `pacman -Rns`, except those other installed packages still need (it names them). For
+  machines set up before, update infers the record only for packages the installed EAC
+  packages depend on in `[cachyos]`, installed with a verified signature, built by the
+  `[cachyos]` packager and at the `[cachyos]` version, and explains how to record others
+  (no record is written until then); local (AUR) builds never count, also when a recorded
+  package was rebuilt from the AUR later.
   `check` no longer reports such a package as an AUR pin mismatch (blocker) or as an AUR
   package that also exists in `[cachyos]`.
 - On Maxwell to Volta GPUs with the current NVIDIA branch (`nvidia-utils` with
@@ -155,7 +158,9 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Rollback could remove `nvidia-580xx-utils` (and other NVIDIA user space) with
   `pacman -Rns` of the EAC packages when it had been installed as a dependency of the
   replaced DKMS package, leaving no driver stack from before setup. It now stays, and
-  rollback names the packages setup replaced so you can reinstall them.
+  rollback names the packages setup replaced so you can reinstall them. If setup's
+  transaction is declined, the install reasons are restored right away; rollback only
+  restores them for packages still installed.
 - The Turing 580xx swap replaces `lib32-nvidia-580xx-utils` / `lib32-opencl-nvidia-580xx`
   with packages that only `[multilib]` has; with `[multilib]` disabled, check said ready and
   setup's transaction failed half way. check now reports a blocker, and setup and update
