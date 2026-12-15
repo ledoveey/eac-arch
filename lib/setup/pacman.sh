@@ -128,6 +128,7 @@ PINS_CHECKDB=$EAC_ARCH_STATE_DIR/checkdb
 PINS_CONF=$PINS_CHECKDB/pacman.conf
 PINS_PROBLEM=""   # "" | cachyos (Arch is newer) | arch (Arch is older) | error
 PINS_ZFS=""       # "" | missing (no EAC ZFS module) | utils (zfs-utils pin)
+PINS_R8125=""     # "" | missing (no EAC r8125 module)
 
 _pins_pacman() {
     cmd_output pacman --config "$PINS_CONF" --dbpath "$PINS_CHECKDB" "$@"
@@ -193,6 +194,8 @@ pins_check() {
     # (PINS_PROBLEM says which). Needs the CachyOS key in the keyring.
     local conf foreign dir
     PINS_PROBLEM=""
+    PINS_ZFS=""
+    PINS_R8125=""
     conf=$(sys_cat /etc/pacman.conf)
     foreign=$(cmd_output pacman -Qqm 2>/dev/null | tr '\n' ' ' || true)
     dir=$(sysfile "$PINS_CHECKDB")
@@ -215,7 +218,10 @@ pins_check() {
     if [ "${ZFS_IN_USE:-0}" -eq 1 ] || pkg_installed "$ZFS_EAC_MODULE"; then
         pins_check_zfs
     fi
-    if [ -n "$PINS_ZFS" ]; then
+    if [ "${R8125_IN_USE:-0}" -eq 1 ] || pkg_installed "$R8125_EAC_MODULE"; then
+        pins_check_r8125
+    fi
+    if [ -n "$PINS_ZFS" ] || [ -n "$PINS_R8125" ]; then
         return 1
     fi
     [ -z "$PINS_PROBLEM" ]
@@ -248,8 +254,22 @@ pins_check_zfs() {
     PINS_ZFS=utils
 }
 
+pins_check_r8125() {
+    # The signed EAC r8125 module must resolve; without it the EAC boot may
+    # have no wired network.
+    local ver
+    PINS_R8125=""
+    if ! ver=$(pins_field "cachyos/$R8125_EAC_MODULE" Version); then
+        err "r8125 is in use, but [cachyos] has no $R8125_EAC_MODULE"
+        PINS_R8125=missing
+        return 0
+    fi
+    ok "r8125: $R8125_EAC_MODULE $ver found in [cachyos]"
+}
+
 pins_explain() {
-    # What to do about PINS_PROBLEM and PINS_ZFS; nothing was installed.
+    # What to do about PINS_PROBLEM, PINS_ZFS and PINS_R8125; nothing was
+    # installed.
     case "$PINS_ZFS" in
         missing)
             msg "The EAC kernel needs the signed ZFS module $ZFS_EAC_MODULE to import your pools"
@@ -259,8 +279,14 @@ pins_explain() {
             msg "Your zfs-utils (archzfs or AUR) and $ZFS_EAC_MODULE are at different versions."
             msg "Wait until both are rebuilt for the same ZFS release and run this again." ;;
     esac
+    case "$PINS_R8125" in
+        missing)
+            msg "Your Realtek RTL8125 uses the out-of-tree r8125 driver, and the EAC kernel loads"
+            msg "only the signed $R8125_EAC_MODULE. Without it the EAC boot may have no wired"
+            msg "network, so setup stops here." ;;
+    esac
     if [ -z "$PINS_PROBLEM" ]; then
-        if [ -n "$PINS_ZFS" ]; then
+        if [ -n "$PINS_ZFS" ] || [ -n "$PINS_R8125" ]; then
             msg "Never force it (-dd, --overwrite). /var/lib/pacman/sync was not touched."
             return 0
         fi
@@ -291,6 +317,10 @@ setup_package_list() {
     # ZFS: always the signed EAC module, DKMS or prebuilt (detect_zfs).
     if [ "${ZFS_IN_USE:-0}" -eq 1 ]; then
         SETUP_PACKAGES+=("$ZFS_EAC_MODULE")
+    fi
+    # r8125: always the signed EAC module, DKMS or prebuilt (detect_r8125).
+    if [ "${R8125_IN_USE:-0}" -eq 1 ]; then
+        SETUP_PACKAGES+=("$R8125_EAC_MODULE")
     fi
     # The EAC NVIDIA module conflicts with nvidia-open-dkms (NVIDIA-MODULE);
     # Turing and newer also need the open modules instead of the closed ones.

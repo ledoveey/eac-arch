@@ -20,6 +20,7 @@ info	boot	initramfs.hooks
 info	boot	initramfs.preset.linux-lts
 ok	boot	esp.space
 warn	modules	dkms.vboxhost
+ok	modules	r8125.none
 ok	modules	zfs.none
 info	packages	syncdb.root-offline
 ok	packages	pin.systemd.ok

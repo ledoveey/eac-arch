@@ -44,6 +44,25 @@ _check_zfs_module() {
     fi
 }
 
+_check_r8125_module() {
+    # r8125 in use: the signed EAC r8125 module must exist in [cachyos].
+    local ver
+    if [ "${R8125_IN_USE:-0}" -ne 1 ]; then
+        return 0
+    fi
+    if ! syncdb_has_repo cachyos; then
+        add_finding info packages r8125.module-unknown "Could not look up $R8125_EAC_MODULE ([cachyos] database not available)" \
+            "setup checks it against fresh databases and stops before installing anything if it is missing."
+        return 0
+    fi
+    if ! ver=$(syncdb_version cachyos "$R8125_EAC_MODULE"); then
+        add_finding blocker packages r8125.module-missing "r8125 is in use, but [cachyos] has no $R8125_EAC_MODULE" \
+            "Without the signed r8125 module the EAC boot may have no wired network. setup refuses."
+        return 0
+    fi
+    add_finding ok packages r8125.module "$R8125_EAC_MODULE $ver is in [cachyos]"
+}
+
 _check_pin() {
     # _check_pin <eac pkg> <dep> <arch repo> <id>
     local pin repo_ver inst
@@ -106,6 +125,7 @@ detect_packages() {
         esac
     done
     _check_zfs_module
+    _check_r8125_module
     if syncdb_has_repo cachyos; then
         if syncdb_has_repo core; then
             _check_pin systemd-boot-cachyos-signed systemd core pin.systemd

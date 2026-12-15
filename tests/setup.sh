@@ -1101,6 +1101,133 @@ check_eq "update zfs: rc" 0 "$rc"
 check_eq "update zfs: module in the transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac-zfs" "$(cat "$d/commands" 2>/dev/null)"
 show_log_on_fail "$before" "$d"
 
+# --- 24. r8125 --------------------------------------------------------------------
+r8125_fstab() {
+    printf 'UUID=%s / ext4 rw 0 1\nUUID=0000-0000 /boot vfat rw,umask=0077 0 2\n' "$FX_ZERO_UUID" | fx_file /etc/fstab
+    fx_file /boot/EFI/systemd/systemd-bootx64.efi "placeholder systemd-boot"
+}
+r8125_pkg_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-r8125"
+
+# DKMS: the dry run names the module, the signals and the network risk.
+d="$tmp/r8125-dry"
+before=$fail
+build "$d" r8125-dkms r8125_fstab
+snapshot "$d" > "$tmp/r8125-dry.before"
+rc=$(run_setup "$d" "" --dry-run)
+check_eq "r8125 dry-run: rc" 0 "$rc"
+snapshot "$d" > "$tmp/r8125-dry.after"
+check_true "r8125 dry-run: fake root unchanged" cmp -s "$tmp/r8125-dry.before" "$tmp/r8125-dry.after"
+check_true "r8125 dry-run: runs nothing" test ! -e "$d/commands"
+check_true "r8125 dry-run: plan installs the module" grep -q 'install: .* linux-cachyos-eac-r8125$' "$d/log"
+check_true "r8125 dry-run: r8125 notice" grep -q 'r8125: linux-cachyos-eac-r8125 is included because the out-of-tree r8125 driver is in use' "$d/log"
+check_true "r8125 dry-run: names the signals" grep -q 'Detected by: packages: r8125-dkms; DKMS module r8125; r8125 kernel module loaded' "$d/log"
+check_true "r8125 dry-run: network warning" grep -q 'Warning: without it the EAC boot may have no wired network' "$d/log"
+check_true "r8125 dry-run: transaction shown" grep -qF "[dry-run] ${r8125_pkg_line// / }" "$d/log"
+show_log_on_fail "$before" "$d"
+
+# The real run installs it in the same transaction.
+d="$tmp/r8125"
+before=$fail
+build "$d" r8125-dkms r8125_fstab
+rc=$(run_setup "$d" setup)
+check_eq "r8125: rc" 0 "$rc"
+check_true "r8125: module in the package transaction" grep -qxF "$r8125_pkg_line" "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# Prebuilt package: the same module.
+d="$tmp/r8125-prebuilt"
+before=$fail
+build "$d" r8125-prebuilt r8125_fstab
+rc=$(run_setup "$d" setup)
+check_eq "r8125 prebuilt: rc" 0 "$rc"
+check_true "r8125 prebuilt: module in the package transaction" grep -qxF "$r8125_pkg_line" "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# Only the loaded module shows it: the same module.
+d="$tmp/r8125-lsmod"
+before=$fail
+build "$d" r8125-module-only r8125_fstab
+rc=$(run_setup "$d" setup)
+check_eq "r8125 module only: rc" 0 "$rc"
+check_true "r8125 module only: module in the package transaction" grep -qxF "$r8125_pkg_line" "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# The fresh databases have no EAC r8125 module: stop before installing anything.
+r8125_module_gone() {
+    r8125_fstab
+    printf "error: package 'linux-cachyos-eac-r8125' was not found\n" \
+        | fx_cmd 1 pacman --config "$PCONF" --dbpath "$PDB" -Si cachyos/linux-cachyos-eac-r8125
+}
+d="$tmp/r8125-gone"
+before=$fail
+build "$d" r8125-dkms r8125_module_gone
+rc=$(run_setup "$d" setup)
+check_eq "r8125 gone: rc" 21 "$rc"
+check_true "r8125 gone: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
+check_true "r8125 gone: no boot entry" test ! -e "$d/root/boot/loader/entries/cachyos-eac.conf"
+check_true "r8125 gone: says why" grep -q 'r8125 is in use, but \[cachyos\] has no linux-cachyos-eac-r8125' "$d/log"
+check_true "r8125 gone: explains the risk" grep -q 'the EAC boot may have no wired' "$d/log"
+check_true "r8125 gone: never force" grep -q 'Never force it' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# check already sees no module in [cachyos]: refused before any change.
+d="$tmp/r8125-missing"
+build "$d" r8125-missing r8125_fstab
+snapshot "$d" > "$tmp/r8125-missing.before"
+rc=$(run_setup "$d" setup)
+check_eq "r8125 missing: rc" 20 "$rc"
+snapshot "$d" > "$tmp/r8125-missing.after"
+check_true "r8125 missing: fake root unchanged" cmp -s "$tmp/r8125-missing.before" "$tmp/r8125-missing.after"
+check_true "r8125 missing: no command run" test ! -e "$d/commands"
+
+# Update: r8125 added after setup brings the module into the same transaction.
+r8125_repo_fixture() {
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-r8125\nVersion         : 7.3.7-3\nDepends On      : linux-cachyos-eac=7.3.7-3\n' \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-r8125
+}
+r8125_after_setup() {
+    installed_machine
+    fx_dir /var/lib/dkms/r8125/9.016.01
+    printf 'r8125-dkms 9.016.01-1\n' >> "$FX_CMD/pacman_-Q.out"
+    r8125_repo_fixture
+}
+d="$tmp/up-r8125"
+before=$fail
+build "$d" laptop-sdboot-hybrid r8125_after_setup
+rc=$(run_cmd "$d" update)
+check_eq "update r8125: rc" 0 "$rc"
+check_eq "update r8125: module in the transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac-r8125" "$(cat "$d/commands" 2>/dev/null)"
+show_log_on_fail "$before" "$d"
+
+# Update: ZFS and r8125 both added after setup, one transaction.
+zfs_r8125_after_setup() {
+    zfs_after_setup
+    fx_dir /sys/module/r8125
+    r8125_repo_fixture
+}
+d="$tmp/up-zfs-r8125"
+before=$fail
+build "$d" laptop-sdboot-hybrid zfs_r8125_after_setup
+rc=$(run_cmd "$d" update)
+check_eq "update zfs+r8125: rc" 0 "$rc"
+check_eq "update zfs+r8125: both modules in the transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac-zfs linux-cachyos-eac-r8125" "$(cat "$d/commands" 2>/dev/null)"
+show_log_on_fail "$before" "$d"
+
+# Update: the EAC r8125 module is gone from [cachyos]: nothing changes.
+r8125_after_setup_gone() {
+    installed_machine
+    fx_dir /sys/module/r8125
+    printf "error: package 'linux-cachyos-eac-r8125' was not found\n" \
+        | fx_cmd 1 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-r8125
+}
+d="$tmp/up-r8125-gone"
+before=$fail
+build "$d" laptop-sdboot-hybrid r8125_after_setup_gone
+rc=$(run_cmd "$d" update)
+check_eq "update r8125 gone: rc" 21 "$rc"
+check_true "update r8125 gone: no transaction" test ! -e "$d/commands"
+show_log_on_fail "$before" "$d"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

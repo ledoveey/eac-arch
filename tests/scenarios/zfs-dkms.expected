@@ -14,6 +14,7 @@ ok	boot	loader.systemd-boot
 info	boot	initramfs.hooks
 info	boot	initramfs.preset.linux
 ok	boot	esp.space
+ok	modules	r8125.none
 change	modules	zfs.detected
 ok	packages	zfs.module
 ok	packages	pin.zfs-utils.ok

@@ -241,3 +241,24 @@ fx_eac_zfs_repo() {
     # fx_eac_zfs_repo <zfs-utils pin>: [cachyos] provides the EAC ZFS module.
     fx_syncdb cachyos linux-cachyos-eac-zfs 7.3.7-3 "linux-cachyos-eac=7.3.7-3" "zfs-utils=$1"
 }
+
+# --- r8125 ---------------------------------------------------------------
+
+fx_r8125_desktop() {
+    # fx_r8125_desktop: the ZFS desktop without ZFS (root on ext4) and with a
+    # Realtek RTL8125 on the PCI bus. The r8125 scenarios add their signals.
+    fx_zfs_desktop ext4 /dev/nvme0n1p3
+    fx_file /proc/cmdline "root=UUID=$FX_ZERO_UUID rw"
+    fx_file /etc/mkinitcpio.conf 'HOOKS=(base udev autodetect microcode modconf keyboard keymap block filesystems)'
+    fx_cmd 0 lsblk -P -p -o NAME,TYPE,FSTYPE,MOUNTPOINTS <<'OUT'
+NAME="/dev/nvme0n1" TYPE="disk" FSTYPE="" MOUNTPOINTS=""
+NAME="/dev/nvme0n1p1" TYPE="part" FSTYPE="vfat" MOUNTPOINTS="/boot"
+NAME="/dev/nvme0n1p3" TYPE="part" FSTYPE="ext4" MOUNTPOINTS="/"
+OUT
+    fx_pci 0000:05:00.0 0x020000 0x10ec 0x8125
+}
+
+fx_eac_r8125_repo() {
+    # [cachyos] provides the EAC r8125 module.
+    fx_syncdb cachyos linux-cachyos-eac-r8125 7.3.7-3 "linux-cachyos-eac=7.3.7-3"
+}

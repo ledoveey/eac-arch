@@ -11,7 +11,8 @@
 # refuses the transaction on its own.
 #
 # Exit codes: 0 updated, 1 error, 2 usage, 5 verification failed after the
-# update, 21 waiting for CachyOS (pins do not match; nothing changed).
+# update, 21 waiting for CachyOS (pins do not match, or a needed EAC module
+# such as linux-cachyos-eac-zfs or -r8125 is missing; nothing changed).
 
 # shellcheck source=setup.sh
 . "$EAC_ARCH_LIB/setup.sh"
@@ -26,13 +27,14 @@ the current Arch versions; if CachyOS has not rebuilt them yet, it says so
 and changes nothing. Needs root.
 
 Exit codes: 0 updated, 5 verification failed after the update,
-21 waiting for CachyOS (nothing changed).
+21 waiting for CachyOS (pins do not match, or a needed EAC module such as
+linux-cachyos-eac-zfs or linux-cachyos-eac-r8125 is missing; nothing changed).
 EOF
 }
 
 cmd_update() {
     local conf foreign
-    local -a extra=()
+    local -a extra=() modules=()
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) EAC_ARCH_DRY_RUN=1 ;;
@@ -55,14 +57,24 @@ cmd_update() {
         return 1
     fi
     info "eac-arch update"
-    # ZFS may have been added since setup: the signed EAC module goes into
-    # the same transaction (pins_check stops if [cachyos] lacks it).
+    # ZFS or r8125 may have been added since setup: the signed EAC modules go
+    # into the same transaction (pins_check stops if [cachyos] lacks them).
     detect_zfs
     if [ "$ZFS_IN_USE" -eq 1 ]; then
         if ! pkg_installed "$ZFS_EAC_MODULE"; then
             info "ZFS in use ($ZFS_SIGNALS): installing $ZFS_EAC_MODULE in the same transaction"
-            extra=(--needed "$ZFS_EAC_MODULE")
+            modules+=("$ZFS_EAC_MODULE")
         fi
+    fi
+    detect_r8125
+    if [ "$R8125_IN_USE" -eq 1 ]; then
+        if ! pkg_installed "$R8125_EAC_MODULE"; then
+            info "r8125 in use ($R8125_SIGNALS): installing $R8125_EAC_MODULE in the same transaction"
+            modules+=("$R8125_EAC_MODULE")
+        fi
+    fi
+    if [ "${#modules[@]}" -gt 0 ]; then
+        extra=(--needed "${modules[@]}")
     fi
     if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
         info "Dry run: checks the pins, shows the changes, changes nothing"

@@ -24,6 +24,12 @@ detect_state() {
         fi
     fi
 
+    if [ "${R8125_IN_USE:-0}" -eq 1 ]; then
+        if ! pkg_installed "$R8125_EAC_MODULE"; then
+            missing="$missing $R8125_EAC_MODULE"
+        fi
+    fi
+
     if [ -n "$missing" ]; then
         if pkg_installed linux-cachyos-eac; then
             add_finding warn "$area" state.partial "EAC packages partly installed; missing:$missing"

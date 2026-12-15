@@ -15,6 +15,7 @@ info	boot	initramfs.hooks
 info	boot	initramfs.preset.linux
 ok	boot	esp.space
 ok	modules	dkms.none
+ok	modules	r8125.none
 change	modules	zfs.detected
 info	modules	zfs.root
 ok	packages	zfs.module

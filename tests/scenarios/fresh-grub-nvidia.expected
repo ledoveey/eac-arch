@@ -23,6 +23,7 @@ warn	boot	initramfs.kms-nouveau
 info	boot	initramfs.preset.linux
 ok	boot	esp.space
 warn	modules	dkms.vboxhost
+ok	modules	r8125.none
 ok	modules	zfs.none
 ok	packages	pin.systemd.ok
 info	packages	pin.systemd.outdated

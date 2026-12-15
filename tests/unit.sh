@@ -331,6 +331,103 @@ zfs_plan() {
 eq "plan: ZFS in use" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-zfs" "$(zfs_plan 1)"
 eq "plan: no ZFS" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools" "$(zfs_plan 0)"
 
+# r8125 detection: each signal on its own, and none. The in-kernel r8169
+# driving an RTL8125 is never a signal, only reported.
+r8125_probe() {
+    # r8125_probe <fixture function>: "<in use>|<r8169>|<signals>"
+    local dir
+    dir=$(mktemp -d)
+    (
+        fx_init "$dir"
+        printf 'linux 6.18.1.arch1-1\n' | fx_cmd 0 pacman -Q
+        "$1"
+    )
+    (
+        EAC_ARCH_SYSROOT=$dir/root
+        EAC_ARCH_FIXTURES=$dir/cmd
+        PKGS_LOADED=0
+        PKG_VERSION=()
+        pkgs_load
+        detect_r8125
+        printf '%s|%s|%s' "$R8125_IN_USE" "$R8125_R8169" "$R8125_SIGNALS"
+    ) 2>&1
+    rm -rf "$dir"
+}
+r8125_none() { :; }
+r8125_dkms() {
+    printf 'dkms 3.4.5-1\nlinux 6.18.1.arch1-1\nr8125-dkms 9.016.01-1\n' | fx_cmd 0 pacman -Q
+    fx_dir /var/lib/dkms/r8125/9.016.01
+}
+r8125_pkg() {
+    printf 'linux 6.18.1.arch1-1\nr8125 9.016.01-1\n' | fx_cmd 0 pacman -Q
+}
+r8125_prebuilt() {
+    printf 'linux-lts 6.12.60-1\nlinux-lts-r8125 9.016.01_6.12.60-1\n' | fx_cmd 0 pacman -Q
+}
+r8125_eac_only() {
+    # The EAC module alone is what setup installed, not a sign of use.
+    printf 'linux 6.18.1.arch1-1\nlinux-cachyos-eac-r8125 7.3.7-3\n' | fx_cmd 0 pacman -Q
+}
+r8125_dkms_tree() {
+    fx_dir /var/lib/dkms/r8125/9.016.01
+}
+r8125_lsmod() {
+    fx_file /proc/modules 'r8125 1028096 0 - Live 0x0000000000000000 (OE)'
+}
+r8125_sysmodule() {
+    fx_dir /sys/module/r8125
+}
+r8125_lookalike() {
+    # Other packages and modules whose names merely contain r8125/r8169.
+    printf 'linux 6.18.1.arch1-1\nlinux-r8125-notes 1-1\nxr8125 1-1\n' | fx_cmd 0 pacman -Q
+    fx_file /proc/modules 'r8169 106496 0 - Live 0x0000000000000000'
+}
+r8125_by_r8169() {
+    fx_pci 0000:05:00.0 0x020000 0x10ec 0x8125
+    mkdir -p "$FX_ROOT/sys/bus/pci/drivers/r8169"
+    ln -s ../../../bus/pci/drivers/r8169 "$FX_ROOT/sys/bus/pci/devices/0000:05:00.0/driver"
+}
+r8125_by_r8169_lsmod() {
+    fx_pci 0000:05:00.0 0x020000 0x10ec 0x3000
+    fx_file /proc/modules 'r8169 106496 0 - Live 0x0000000000000000'
+}
+r8125_nic_no_driver() {
+    fx_pci 0000:05:00.0 0x020000 0x10ec 0x8125
+}
+r8125_and_r8169() {
+    # r8125 in use wins; the r8169 note is only for machines without it.
+    r8125_by_r8169
+    fx_dir /sys/module/r8125
+}
+r8125_no_files() {
+    printf '' | fx_cmd 1 pacman -Q
+}
+eq "r8125: none" "0|0|" "$(r8125_probe r8125_none)"
+eq "r8125: dkms" "1|0|packages: r8125-dkms; DKMS module r8125" "$(r8125_probe r8125_dkms)"
+eq "r8125: package r8125" "1|0|packages: r8125" "$(r8125_probe r8125_pkg)"
+eq "r8125: prebuilt linux-lts-r8125" "1|0|packages: linux-lts-r8125" "$(r8125_probe r8125_prebuilt)"
+eq "r8125: EAC module alone" "0|0|" "$(r8125_probe r8125_eac_only)"
+eq "r8125: DKMS tree only" "1|0|DKMS module r8125" "$(r8125_probe r8125_dkms_tree)"
+eq "r8125: module in /proc/modules" "1|0|r8125 kernel module loaded" "$(r8125_probe r8125_lsmod)"
+eq "r8125: module in /sys/module" "1|0|r8125 kernel module loaded" "$(r8125_probe r8125_sysmodule)"
+eq "r8125: lookalike names" "0|0|" "$(r8125_probe r8125_lookalike)"
+eq "r8125: RTL8125 bound to r8169" "0|1|" "$(r8125_probe r8125_by_r8169)"
+eq "r8125: RTL8125, r8169 loaded" "0|1|" "$(r8125_probe r8125_by_r8169_lsmod)"
+eq "r8125: RTL8125 without a driver" "0|0|" "$(r8125_probe r8125_nic_no_driver)"
+eq "r8125: r8125 and r8169" "1|0|r8125 kernel module loaded" "$(r8125_probe r8125_and_r8169)"
+eq "r8125: no package list" "0|0|" "$(r8125_probe r8125_no_files)"
+
+# setup: the r8125 module is planned whenever r8125 is in use
+r8125_plan() {
+    # r8125_plan <r8125 in use> <zfs in use>: SETUP_PACKAGES
+    R8125_IN_USE=$1 ZFS_IN_USE=$2 GPU_EAC_MODULE="" GPU_NVIDIA_GEN=""
+    setup_package_list
+    printf '%s' "${SETUP_PACKAGES[*]}"
+}
+eq "plan: r8125 in use" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-r8125" "$(r8125_plan 1 0)"
+eq "plan: r8125 and ZFS" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-zfs linux-cachyos-eac-r8125" "$(r8125_plan 1 1)"
+eq "plan: no r8125" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools" "$(r8125_plan 0 0)"
+
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

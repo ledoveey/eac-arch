@@ -14,6 +14,7 @@ blocker	boot	loader.zfsbootmenu
 info	boot	initramfs.hooks
 info	boot	initramfs.preset.linux
 ok	modules	dkms.none
+ok	modules	r8125.none
 change	modules	zfs.detected
 info	modules	zfs.root
 info	modules	zfs.boot-env

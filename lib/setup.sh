@@ -20,7 +20,9 @@
 #
 # Exit codes: 0 done (this run), 1 error, 2 usage, 4 declined,
 # 5 verification failed, 6 waiting for you (firmware visit or reboot),
-# 20 unsupported machine, 21 waiting for CachyOS (version pins do not match).
+# 20 unsupported machine, 21 waiting for CachyOS (version pins do not match,
+# or a module the machine needs, linux-cachyos-eac-zfs or -r8125, is missing
+# from [cachyos] or does not fit; nothing was installed).
 
 # shellcheck source=check.sh
 . "$EAC_ARCH_LIB/check.sh"
@@ -56,7 +58,8 @@ Each run asks once, then runs. Journal and backups: /var/lib/eac-arch.
 
 Exit codes: 0 done, 4 declined, 5 verification failed, 6 waiting for you
 (firmware visit or reboot), 20 unsupported, 21 waiting for CachyOS to rebuild
-against the current Arch packages.
+against the current Arch packages, or to provide a module this machine needs
+(linux-cachyos-eac-zfs, linux-cachyos-eac-r8125); nothing is installed.
 EOF
 }
 
@@ -119,6 +122,12 @@ EOF
         if [ "$ZFS_ROOT" -eq 1 ]; then
             printf '     The root file system is on ZFS: the EAC kernel does not boot without it.\n'
         fi
+        printf '     If [cachyos] does not provide it, setup stops before installing anything.\n'
+    fi
+    if [ "$R8125_IN_USE" -eq 1 ]; then
+        printf '     r8125: %s is included because the out-of-tree r8125 driver is in use.\n' "$R8125_EAC_MODULE"
+        printf '     Detected by: %s.\n' "$R8125_SIGNALS"
+        printf '     Warning: without it the EAC boot may have no wired network (Realtek RTL8125).\n'
         printf '     If [cachyos] does not provide it, setup stops before installing anything.\n'
     fi
     cat <<EOF
