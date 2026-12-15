@@ -11,8 +11,8 @@
 # refuses the transaction on its own.
 #
 # Exit codes: 0 updated, 1 error, 2 usage, 4 declined, 5 verification
-# failed after the update, 7 consent needed (the update would replace
-# nvidia-580xx-dkms or nvidia-580xx-open-dkms, kernels would lose their
+# failed after the update, 7 consent needed (the update would replace an
+# NVIDIA DKMS package installed again since setup, kernels would lose their
 # NVIDIA driver, and there is no terminal to ask; nothing changed),
 # 20 the installed NVIDIA driver cannot be handled (for example the current
 # branch on a Maxwell to Volta GPU; nothing changed), 21 waiting for CachyOS
@@ -32,11 +32,12 @@ the current Arch versions; if CachyOS has not rebuilt them yet, it says so
 and changes nothing. Needs root.
 
   --accept-kernels-without-nvidia
-            Agree in advance that your Arch kernels boot without the NVIDIA
-            driver when the update replaces nvidia-580xx-dkms or
-            nvidia-580xx-open-dkms (installed again after setup) with the EAC
-            580xx module. Without it, update asks; with no terminal, it stops
-            (exit code 7) before changing anything.
+            Agree in advance that kernels without a precompiled NVIDIA module
+            boot without the NVIDIA driver when the update replaces an NVIDIA
+            DKMS package installed again after setup (nvidia-open-dkms,
+            nvidia-580xx-dkms, ...) with the EAC NVIDIA module. Without it,
+            update asks; with no terminal, it stops (exit code 7) before
+            changing anything.
 
 Exit codes: 0 updated, 4 declined, 5 verification failed after the update,
 7 consent needed (no terminal to ask, see --accept-kernels-without-nvidia),
@@ -108,24 +109,28 @@ cmd_update() {
             modules+=("$R8125_EAC_MODULE")
         fi
     fi
-    # Maxwell to Volta: nvidia-580xx-dkms or nvidia-580xx-open-dkms
-    # (re)installed since setup took the place of the EAC 580xx module
-    # (NVIDIA-MODULE). The module comes back and replaces it in the same
-    # transaction, as in setup, after the same consent for the kernels that
-    # lose their NVIDIA driver. Only the 580xx module is handled here: for
-    # other GPUs update keeps what is installed.
+    # The NVIDIA DKMS package (nvidia-open-dkms, nvidia-580xx-dkms,
+    # nvidia-580xx-open-dkms, or a closed one on Turing and newer) may have
+    # been installed again since setup and taken the place of the EAC NVIDIA
+    # module (NVIDIA-MODULE). The module comes back and replaces it in the
+    # same transaction, with the same plan as setup (nvidia_plan: precompiled
+    # open modules for linux / linux-lts, the 580xx user space swapped on
+    # Turing), after the same consent for the kernels that lose their NVIDIA
+    # driver.
     detect_gpu
     if ! update_gpu_supported; then
         return 20
     fi
-    if [ "$GPU_EAC_MODULE" = "$NVIDIA_580XX_EAC_MODULE" ]; then
-        if ! pkg_installed "$NVIDIA_580XX_EAC_MODULE"; then
-            info "NVIDIA 580xx GPU: installing $NVIDIA_580XX_EAC_MODULE in the same transaction"
-            modules+=("$NVIDIA_580XX_EAC_MODULE")
+    if [ -n "$GPU_EAC_MODULE" ]; then
+        nvidia_plan
+        if ! pkg_installed "$GPU_EAC_MODULE"; then
+            info "NVIDIA GPU: installing $GPU_EAC_MODULE in the same transaction"
+            modules+=("$GPU_EAC_MODULE")
         fi
-        if nvidia_580xx_dkms_replaced; then
-            for p in $(nvidia_580xx_dkms_pkgs); do
-                info "Replaced in the same transaction: $p (conflicts with $NVIDIA_580XX_EAC_MODULE). Pacman asks \"Remove ...? [y/N]\": answer y. Answering n cancels the whole transaction; nothing changes."
+        if [ "${#NV_REPLACED[@]}" -gt 0 ]; then
+            modules+=("${NV_PACKAGES[@]}")
+            for p in "${NV_REPLACED[@]}"; do
+                info "Replaced in the same transaction: $p (conflicts with $GPU_EAC_MODULE). Pacman asks \"Remove ...? [y/N]\": answer y. Answering n cancels the whole transaction; nothing changes."
                 ignore+=(--ignore "$p")
             done
             nvidia_kernels_consent update "$GPU_KERNELS_WITHOUT_NVIDIA" || rc=$?
@@ -133,8 +138,6 @@ cmd_update() {
                 return "$rc"
             fi
         fi
-    else
-        GPU_EAC_MODULE=""
     fi
     if [ "${#modules[@]}" -gt 0 ]; then
         extra=(--needed "${ignore[@]}" "${modules[@]}")

@@ -1350,6 +1350,8 @@ check_true "nv580 missing: no command run" test ! -e "$d/commands"
 # Update with the EAC 580xx module installed (instead of nvidia-open).
 nv580_installed() {
     installed_machine
+    rm -rf "$FX_ROOT/sys/bus/pci/devices/"*
+    fx_pci 0000:01:00.0 0x030000 0x10de 0x1b80
     sed -i '/nvidia-open\|nvidia-utils/d' "$FX_CMD/pacman_-Q.out"
     printf 'linux-cachyos-eac-nvidia-580xx 7.3.7-3\nnvidia-580xx-utils 580.196.07-1\n' >> "$FX_CMD/pacman_-Q.out"
     printf "error: package 'nvidia-580xx-utils' was not found\n" \
@@ -2014,6 +2016,73 @@ rc=$(run_cmd "$d" update "$ACCEPT")
 check_eq "update maxwell current branch: rc" 20 "$rc"
 unchanged "update maxwell current branch" "$d" "$tmp/up-mv-current.before"
 check_true "update maxwell current branch: says why" grep -q 'Current NVIDIA driver branch on a Maxwell to Volta GPU: nvidia-utils nvidia-open' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# --- 30. Update: nvidia-open-dkms installed again on Turing and newer -------------
+# It took the place of linux-cachyos-eac-nvidia-open (NVIDIA-MODULE). update
+# brings the module back and replaces it in the same transaction, like setup.
+tu_dkms_again() {
+    installed_machine
+    sed -i '/^linux-cachyos-eac-nvidia-open \|^nvidia-open /d' "$FX_CMD/pacman_-Q.out"
+    printf 'dkms 3.4.5-1\nnvidia-open-dkms 620.85.02-1\n' >> "$FX_CMD/pacman_-Q.out"
+}
+tu_up_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-open-dkms linux-cachyos-eac-nvidia-open nvidia-open"
+d="$tmp/up-tu-dkms"
+before=$fail
+build "$d" laptop-sdboot-hybrid tu_dkms_again
+rc=$(run_cmd "$d" --dry-run update)
+check_eq "update turing dkms dry-run: rc" 0 "$rc"
+check_true "update turing dkms dry-run: shows the replacement" grep -qF "[dry-run] $tu_up_line" "$d/log"
+check_true "update turing dkms dry-run: runs nothing" test ! -e "$d/commands"
+rc=$(run_cmd "$d" update)
+check_eq "update turing dkms: rc" 0 "$rc"
+check_eq "update turing dkms: module replaces dkms in one transaction" "$tu_up_line" "$(cat "$d/commands" 2>/dev/null)"
+check_true "update turing dkms: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-open-dkms' "$d/log"
+check_true "update turing dkms: nvidia-utils pin checked" grep -q 'linux-cachyos-eac-nvidia-open needs nvidia-utils=620.85.02' "$d/log"
+check_true "update turing dkms: no consent needed (linux gets nvidia-open)" test -z "$(grep -e 'ASK!' "$d/log" || true)"
+show_log_on_fail "$before" "$d"
+
+# With linux-zen too: the same consent as setup.
+tu_dkms_again_zen() {
+    tu_dkms_again
+    printf 'linux-zen 6.18.1.zen1-1\n' >> "$FX_CMD/pacman_-Q.out"
+}
+d="$tmp/up-tu-dkms-zen"
+before=$fail
+build "$d" laptop-sdboot-hybrid tu_dkms_again_zen
+snapshot "$d" > "$tmp/up-tu-dkms-zen.before"
+rc=$(run_cmd "$d" update)
+check_eq "update turing dkms zen batch: rc" 7 "$rc"
+unchanged "update turing dkms zen batch" "$d" "$tmp/up-tu-dkms-zen.before"
+check_true "update turing dkms zen batch: names linux-zen" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux-zen$' "$d/log"
+rc=$(run_cmd "$d" update "$ACCEPT")
+check_eq "update turing dkms zen: rc" 0 "$rc"
+check_eq "update turing dkms zen: one transaction" "$tu_up_line" "$(cat "$d/commands" 2>/dev/null)"
+show_log_on_fail "$before" "$d"
+
+# nvidia-580xx-dkms installed again on Turing: the 580xx user space is swapped
+# back to the current branch, as in setup.
+tu_580xx_again() {
+    installed_machine
+    sed -i '/^linux-cachyos-eac-nvidia-open \|^nvidia-open \|^nvidia-utils /d' "$FX_CMD/pacman_-Q.out"
+    printf 'dkms 3.4.5-1\nnvidia-580xx-dkms 580.196.07-1\nnvidia-580xx-utils 580.196.07-1\n' >> "$FX_CMD/pacman_-Q.out"
+    printf 'nvidia-580xx-dkms\nnvidia-580xx-utils\n' | fx_cmd 0 pacman -Qqm
+}
+d="$tmp/up-tu-580xx"
+before=$fail
+build "$d" laptop-sdboot-hybrid tu_580xx_again
+rc=$(run_cmd "$d" update)
+check_eq "update turing 580xx: rc" 0 "$rc"
+check_eq "update turing 580xx: swapped in one transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-580xx-dkms --ignore nvidia-580xx-utils linux-cachyos-eac-nvidia-open nvidia-utils nvidia-open" "$(cat "$d/commands" 2>/dev/null)"
+show_log_on_fail "$before" "$d"
+
+# The module and the open modules are installed: nothing is added.
+d="$tmp/up-tu-plain"
+before=$fail
+build "$d" laptop-sdboot-hybrid installed_machine
+rc=$(run_cmd "$d" update)
+check_eq "update turing plain: rc" 0 "$rc"
+check_eq "update turing plain: plain upgrade" "pacman --config /etc/eac-arch/pacman.conf -Syu" "$(cat "$d/commands" 2>/dev/null)"
 show_log_on_fail "$before" "$d"
 
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"

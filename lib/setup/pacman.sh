@@ -24,6 +24,8 @@ EAC_MARK_BEGIN="# eac-arch: begin (EAC packages come from [cachyos] via eac-arch
 EAC_MARK_END="# eac-arch: end"
 SETUP_PACKAGES=()
 SETUP_REPLACED=()
+NV_PACKAGES=()        # nvidia_plan
+NV_REPLACED=()
 CACHYOS_INFERRED=""   # cachyos_infer_legacy
 CACHYOS_UNSURE=""
 
@@ -569,10 +571,58 @@ nvidia_580xx_on_turing() {
     [ -n "$(nvidia_580xx_dkms_pkgs)" ]
 }
 
+nvidia_plan() {
+    # Fills NV_PACKAGES (NVIDIA packages to install) and NV_REPLACED
+    # (installed NVIDIA packages they replace) for the GPU's EAC module.
+    # setup and update use the same plan; the EAC module itself is not in it.
+    local k p pair
+    NV_PACKAGES=()
+    NV_REPLACED=()
+    # Maxwell to Volta: nvidia-580xx-dkms and nvidia-580xx-open-dkms conflict
+    # with the EAC 580xx module (NVIDIA-MODULE). There is no precompiled
+    # 580xx module for the Arch kernels; nvidia-580xx-utils stays (both pin
+    # the same version, see pins_check_nvidia_580xx).
+    if nvidia_580xx_dkms_replaced; then
+        mapfile -t NV_REPLACED < <(nvidia_580xx_dkms_pkgs)
+    fi
+    # The EAC NVIDIA module conflicts with nvidia-open-dkms and the 580xx
+    # DKMS packages (NVIDIA-MODULE); Turing and newer also need the open
+    # modules instead of the closed ones. Replace them with precompiled open
+    # modules for linux / linux-lts.
+    if [ "${GPU_NVIDIA_GEN:-}" != turing+ ]; then
+        return 0
+    fi
+    for p in nvidia-open-dkms nvidia-580xx-dkms nvidia-580xx-open-dkms nvidia-dkms nvidia nvidia-lts; do
+        if pkg_installed "$p"; then
+            NV_REPLACED+=("$p")
+        fi
+    done
+    if [ "${#NV_REPLACED[@]}" -eq 0 ]; then
+        return 0
+    fi
+    # 580xx on Turing: linux-cachyos-eac-nvidia-open pins the current
+    # nvidia-utils, which conflicts with nvidia-580xx-utils. Swap every
+    # installed 580xx user-space package for its counterpart, so 32-bit and
+    # OpenCL libraries match the new driver too.
+    if nvidia_580xx_on_turing; then
+        for pair in $NVIDIA_580XX_USERSPACE; do
+            if pkg_installed "${pair%%:*}"; then
+                NV_REPLACED+=("${pair%%:*}")
+                NV_PACKAGES+=("${pair#*:}")
+            fi
+        done
+    fi
+    for k in $(pkg_kernels); do
+        case "$k" in
+            linux) NV_PACKAGES+=(nvidia-open) ;;
+            linux-lts) NV_PACKAGES+=(nvidia-open-lts) ;;
+        esac
+    done
+}
+
 setup_package_list() {
     # Fills SETUP_PACKAGES (EAC packages, Arch tools, NVIDIA replacements)
     # and SETUP_REPLACED (installed NVIDIA packages they replace).
-    local k p pair
     SETUP_PACKAGES=(linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools)
     SETUP_REPLACED=()
     if [ -n "${GPU_EAC_MODULE:-}" ]; then
@@ -586,46 +636,9 @@ setup_package_list() {
     if [ "${R8125_IN_USE:-0}" -eq 1 ]; then
         SETUP_PACKAGES+=("$R8125_EAC_MODULE")
     fi
-    # Maxwell to Volta: nvidia-580xx-dkms and nvidia-580xx-open-dkms conflict
-    # with the EAC 580xx module (NVIDIA-MODULE). There is no precompiled
-    # 580xx module for the Arch kernels; nvidia-580xx-utils stays (both pin
-    # the same version, see pins_check_nvidia_580xx).
-    if nvidia_580xx_dkms_replaced; then
-        mapfile -t -O "${#SETUP_REPLACED[@]}" SETUP_REPLACED < <(nvidia_580xx_dkms_pkgs)
-    fi
-    # The EAC NVIDIA module conflicts with nvidia-open-dkms and the 580xx
-    # DKMS packages (NVIDIA-MODULE); Turing and newer also need the open
-    # modules instead of the closed ones. Replace them with precompiled open
-    # modules for linux / linux-lts.
-    if [ "${GPU_NVIDIA_GEN:-}" != turing+ ]; then
-        return 0
-    fi
-    for p in nvidia-open-dkms nvidia-580xx-dkms nvidia-580xx-open-dkms nvidia-dkms nvidia nvidia-lts; do
-        if pkg_installed "$p"; then
-            SETUP_REPLACED+=("$p")
-        fi
-    done
-    if [ "${#SETUP_REPLACED[@]}" -eq 0 ]; then
-        return 0
-    fi
-    # 580xx on Turing: linux-cachyos-eac-nvidia-open pins the current
-    # nvidia-utils, which conflicts with nvidia-580xx-utils. Swap every
-    # installed 580xx user-space package for its counterpart, so 32-bit and
-    # OpenCL libraries match the new driver too.
-    if nvidia_580xx_on_turing; then
-        for pair in $NVIDIA_580XX_USERSPACE; do
-            if pkg_installed "${pair%%:*}"; then
-                SETUP_REPLACED+=("${pair%%:*}")
-                SETUP_PACKAGES+=("${pair#*:}")
-            fi
-        done
-    fi
-    for k in $(pkg_kernels); do
-        case "$k" in
-            linux) SETUP_PACKAGES+=(nvidia-open) ;;
-            linux-lts) SETUP_PACKAGES+=(nvidia-open-lts) ;;
-        esac
-    done
+    nvidia_plan
+    SETUP_PACKAGES+=("${NV_PACKAGES[@]}")
+    SETUP_REPLACED+=("${NV_REPLACED[@]}")
 }
 
 setup_ignore_args() {

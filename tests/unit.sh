@@ -510,6 +510,24 @@ eq "legacy current: opencl without 580xx utils" "opencl-nvidia lib32-opencl-nvid
 eq "legacy current: open modules" "nvidia-utils lib32-nvidia-utils nvidia-open" "$(legacy_current nvidia-open nvidia-utils lib32-nvidia-utils)"
 PKG_VERSION=()
 
+# nvidia_plan: the NVIDIA part that setup and update share
+nv_plan() {
+    # nv_plan <GPU_EAC_MODULE> <GPU_NVIDIA_GEN> <pacman -Q names...>: "packages|replaced"
+    local n
+    GPU_EAC_MODULE=$1 GPU_NVIDIA_GEN=$2
+    shift 2
+    PKG_VERSION=()
+    for n in "$@"; do PKG_VERSION[$n]=1; done
+    nvidia_plan
+    printf '%s|%s' "${NV_PACKAGES[*]}" "${NV_REPLACED[*]}"
+}
+eq "nvidia plan: Turing, nvidia-open-dkms, linux" "nvidia-open|nvidia-open-dkms" "$(nv_plan "$NVIDIA_OPEN_EAC_MODULE" turing+ linux nvidia-open-dkms nvidia-utils)"
+eq "nvidia plan: Turing, module in place" "|" "$(nv_plan "$NVIDIA_OPEN_EAC_MODULE" turing+ linux nvidia-open nvidia-utils linux-cachyos-eac-nvidia-open)"
+eq "nvidia plan: Turing, 580xx" "nvidia-utils nvidia-open-lts|nvidia-580xx-dkms nvidia-580xx-utils" "$(nv_plan "$NVIDIA_OPEN_EAC_MODULE" turing+ linux-lts nvidia-580xx-dkms nvidia-580xx-utils)"
+eq "nvidia plan: Pascal, 580xx dkms" "|nvidia-580xx-dkms" "$(nv_plan "$NVIDIA_580XX_EAC_MODULE" maxwell-volta linux nvidia-580xx-dkms nvidia-580xx-utils)"
+PKG_VERSION=()
+GPU_EAC_MODULE="" GPU_NVIDIA_GEN=""
+
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1
