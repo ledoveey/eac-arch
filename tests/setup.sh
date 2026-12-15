@@ -1806,6 +1806,17 @@ check_eq "unterminated block setup: rc" 20 "$rc"
 unchanged "unterminated block setup" "$d" "$tmp/ignore-unterminated-setup.before"
 show_log_on_fail "$before" "$d"
 
+# Turing, nvidia-open-dkms, an AUR kernel known only from its module tree:
+# setup asks for it too.
+d="$tmp/turing-xanmod"
+before=$fail
+build "$d" turing-open-dkms-xanmod r8125_fstab
+rc=$(run_setup "$d" setup)
+check_eq "turing open-dkms xanmod batch: rc" 7 "$rc"
+check_true "turing open-dkms xanmod batch: no command run" test ! -e "$d/commands"
+check_true "turing open-dkms xanmod batch: names linux-xanmod" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux-xanmod$' "$d/log"
+show_log_on_fail "$before" "$d"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

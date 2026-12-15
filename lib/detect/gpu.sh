@@ -45,11 +45,33 @@ nvidia_580xx_dkms_pkgs() {
     done
 }
 
+nvidia_installed_kernels() {
+    # Installed kernels, one per line: the Arch kernel packages, plus every
+    # other kernel with a module tree (/usr/lib/modules/<version>/pkgbase),
+    # such as linux-xanmod or linux-cachyos from the AUR. The DKMS module
+    # was built for those too and goes away with the DKMS package. The EAC
+    # kernel is left out.
+    local d base
+    {
+        pkg_kernels
+        for d in "$(sysfile /usr/lib/modules)"/*; do
+            if [ ! -f "$d/pkgbase" ]; then
+                continue
+            fi
+            base=$(head -n1 -- "$d/pkgbase" 2>/dev/null || true)
+            case "$base" in
+                ""|*[!a-zA-Z0-9._+-]*|linux-cachyos-eac|linux-cachyos-eac-*) ;;
+                *) printf '%s\n' "$base" ;;
+            esac
+        done
+    } | sort -u
+}
+
 nvidia_kernels_with_precompiled() {
     # Installed kernels that get precompiled open modules (nvidia-open,
     # nvidia-open-lts), comma separated, or "none of your kernels".
     local k out=""
-    for k in $(pkg_kernels); do
+    for k in $(nvidia_installed_kernels); do
         case "$k" in
             linux|linux-lts) out="$out, $k" ;;
         esac
@@ -60,9 +82,10 @@ nvidia_kernels_with_precompiled() {
 
 nvidia_kernels_without_precompiled() {
     # nvidia_kernels_without_precompiled <precompiled-for kernels...>:
-    # installed Arch kernels not in the list, space separated.
+    # installed kernels (nvidia_installed_kernels) not in the list, space
+    # separated.
     local k out=""
-    for k in $(pkg_kernels); do
+    for k in $(nvidia_installed_kernels); do
         case " $* " in
             *" $k "*) ;;
             *) out="$out $k" ;;
