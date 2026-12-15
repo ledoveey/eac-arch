@@ -6,6 +6,23 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- ZFS was only detected through DKMS (#1). A prebuilt module (`zfs-linux`,
+  `zfs-linux-lts` from archzfs or the AUR) went unnoticed, and setup never installed
+  `linux-cachyos-eac-zfs` at all, which could leave a ZFS-root system unable to boot the
+  EAC kernel. ZFS now counts as in use when any `zfs*` package is installed, the `zfs`
+  module is loaded, `zpool` lists a pool (only run when `/dev/zfs` exists, so it never
+  loads the module) or `/` is a ZFS dataset.
+- setup and update install `linux-cachyos-eac-zfs` whenever ZFS is in use, and stop
+  before installing anything when `[cachyos]` lacks it or its `zfs-utils` pin does not
+  match the installed `zfs-utils`. `check` reports the same as a blocker.
+- The setup plan (also in `--dry-run`) shows a ZFS notice with the signals that fired
+  and the module package.
+- ZFSBootMenu is recognized as a boot loader (refused), and with root on ZFS but no
+  mounted ESP, `check` explains what eac-arch can and cannot do there instead of asking
+  for root to identify the boot loader.
+
 ## [0.1.1] - 2026-12-07
 
 ### Added

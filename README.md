@@ -201,6 +201,12 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
 - **DKMS modules do not load in the EAC boot** (signed modules only, no EAC headers).
   VirtualBox, out-of-tree Wi-Fi drivers and similar will be unavailable there.
   Your normal boot is unaffected.
+- **ZFS** is detected whether it comes from `zfs-dkms` or a prebuilt module (`zfs-linux`,
+  `zfs-linux-lts`, ...): any installed `zfs*` package, the loaded `zfs` module, an imported
+  pool or a ZFS root file system. setup then always installs the signed
+  `linux-cachyos-eac-zfs` with the EAC kernel, and stops before installing anything if
+  `[cachyos]` does not provide it (or it pins another `zfs-utils` than the installed one).
+  ZFSBootMenu, or running with the ESP unmounted, is reported by `check` but refused by setup.
 - **NVIDIA**: `nvidia-open-dkms` has to be replaced by a precompiled module
   (`nvidia-open` / `nvidia-open-lts`). Pre-Turing cards need the 580xx branch.
 - Only systemd-boot is used for the EAC boot, with the ESP mounted at `/boot`. A separate
