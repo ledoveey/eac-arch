@@ -50,9 +50,44 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   transaction, as it does with `nvidia-open-dkms` on Turing (pacman asks; answer y), and
   update does the same when `nvidia-580xx-dkms` was installed again after setup and took
   the module's place. `nvidia-580xx-utils` stays; its pin is checked as before. `check`
-  reports the replacement as a change instead of an "untested" warning, and warns for
-  each installed Arch kernel that loses its NVIDIA module (no precompiled 580xx module
-  exists for them). The setup plan, also in `--dry-run`, shows the replacement.
+  reports the replacement as a change instead of an "untested" warning. The setup plan,
+  also in `--dry-run`, shows the replacement.
+- `nvidia-580xx-open-dkms` was not detected at all. It conflicts with `NVIDIA-MODULE`
+  like `nvidia-580xx-dkms` (and with `nvidia-open`, `nvidia-open-dkms`), so it is now
+  detected and replaced the same way, by setup and by update.
+- On Turing and newer GPUs with `nvidia-580xx-dkms` or `nvidia-580xx-open-dkms`, check
+  only warned "untested" and setup's transaction would fail on the same conflict with
+  `linux-cachyos-eac-nvidia-open`. setup now replaces them in the same transaction like
+  `nvidia-open-dkms` (with `nvidia-open` / `nvidia-open-lts` for `linux` / `linux-lts`).
+  `linux-cachyos-eac-nvidia-open` pins the current `nvidia-utils`, which conflicts with
+  `nvidia-580xx-utils`, so the installed 580xx user-space packages (`nvidia-580xx-utils`,
+  `lib32-nvidia-580xx-utils`, `opencl-nvidia-580xx`, `lib32-opencl-nvidia-580xx`,
+  `nvidia-580xx-settings`, `libxnvctrl-580xx`) are replaced by their current
+  counterparts in the same transaction. Rollback leaves the new driver packages alone.
+- The `nvidia-open-dkms` change listed every installed kernel as getting a precompiled
+  module; only `linux` and `linux-lts` do.
+
+### Changed
+
+- When replacing an NVIDIA DKMS package leaves kernels without the NVIDIA driver
+  (Maxwell to Volta: every Arch kernel; Turing and newer: every kernel but `linux` and
+  `linux-lts`, for example `linux-zen`), setup no longer only warns and continues: it
+  lists those kernels and asks you to type `accept` before changing anything (any other
+  answer: exit code `4`). Without a terminal it stops with the new exit code `7` and
+  changes nothing, unless `--accept-kernels-without-nvidia` is given. update applies the
+  same rule when it replaces a 580xx DKMS package. `--dry-run` says that consent would be
+  required.
+- `check` reports those kernels in one line of the new level `consent` (`[ASK!]`, porcelain
+  `consent<TAB>gpu<TAB>nvidia.kernels-without-nvidia`) that names the kernels and the flag,
+  instead of one `nvidia.no-precompiled.<kernel>` warning per kernel. The verdict and exit
+  code are unchanged (ready with changes, `10`).
+
+### Added
+
+- `--accept-kernels-without-nvidia` for `setup` and `update`, and exit code `7` (consent
+  needed) for both.
+- The README notes that `dkms` stays installed after the replacement and can be removed
+  by hand if nothing else uses it.
 
 ## [0.1.1] - 2026-12-07
 

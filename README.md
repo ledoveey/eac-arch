@@ -41,6 +41,8 @@ sudo bin/eac-arch check         # optional: also reads what only root can; never
 
 Exit code: `0` ready or already set up, `10` ready with changes, `20` unsupported.
 `--porcelain` prints one `level<TAB>area<TAB>id` line per finding for scripts.
+An `[ASK!]` line (level `consent`) means that setup needs your explicit consent before it
+changes anything, see [Kernels that lose the NVIDIA driver](#kernels-that-lose-the-nvidia-driver).
 
 ## Setup
 
@@ -74,6 +76,36 @@ sudo bin/eac-arch setup         # asks once, then runs; run it again after each 
    existing sbctl keys, it only appends the CachyOS EAC CA, as `eac-setup` does.
 4. **Third run**, after rebooting into your normal kernel: confirms Secure Boot is
    enforced.
+
+Exit codes of `setup`: `0` done (this run), `4` declined, `5` verification failed, `6`
+waiting for you (firmware visit or reboot), `7` consent needed (see below), `20`
+unsupported, `21` waiting for CachyOS.
+
+### Kernels that lose the NVIDIA driver
+
+The EAC NVIDIA module conflicts with the NVIDIA DKMS packages (`NVIDIA-MODULE`), so
+setup replaces them in the same transaction. A kernel without a precompiled NVIDIA
+module then boots without the NVIDIA driver (nouveau):
+
+- Turing and newer (`nvidia-open-dkms`, `nvidia-dkms`, `nvidia-580xx-dkms` or
+  `nvidia-580xx-open-dkms`): every kernel except `linux` and `linux-lts`, which get
+  `nvidia-open` / `nvidia-open-lts`, for example `linux-zen`.
+- Maxwell to Volta (`nvidia-580xx-dkms` or `nvidia-580xx-open-dkms`): every Arch kernel,
+  `linux` and `linux-lts` included; no precompiled 580xx module exists for them.
+
+`check` names those kernels in an `[ASK!]` line. Before it changes anything, setup lists
+them and asks you to type `accept` (any other answer means no: exit code `4`, nothing
+changed). Without a terminal it does not ask: it stops with exit code `7` and changes
+nothing, unless you agree in advance:
+
+```sh
+sudo bin/eac-arch setup --accept-kernels-without-nvidia
+```
+
+`--dry-run` shows that consent would be required. `update` applies the same rule when it
+replaces a 580xx DKMS package that was installed again after setup (same flag, same exit
+codes). `dkms` itself stays installed; if nothing else uses it (`dkms status` lists no
+other modules), you can remove it by hand: `sudo pacman -Rns dkms`.
 
 ## Play
 
@@ -173,7 +205,9 @@ Afterwards:
   (`/var/lib/eac-arch/checkdb`, like `checkupdates`), so a refused update never leaves
   `/var/lib/pacman/sync` half updated. It never forces. A new signed systemd-boot is
   copied to the ESP afterwards. An `IgnorePkg` block written by an older eac-arch is
-  brought up to date.
+  brought up to date. If `nvidia-580xx-dkms` or `nvidia-580xx-open-dkms` was installed
+  again on a 580xx GPU, update replaces it with the EAC 580xx module after the same
+  consent as setup (`--accept-kernels-without-nvidia`, exit codes `4` and `7`).
 - `eac-arch status` (no root needed) shows the setup phase, the next step and the Secure
   Boot state; `--porcelain` for scripts.
 - `eac-arch rollback` undoes the migration phase by phase (implemented, see [Rollback](#rollback)).
@@ -220,17 +254,22 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
   stop before installing anything if `[cachyos]` does not provide it: without it the EAC
   boot may have no wired network. An RTL8125 driven by the in-kernel `r8169` needs nothing.
 - **NVIDIA**: `nvidia-open-dkms` has to be replaced by a precompiled module
-  (`nvidia-open` / `nvidia-open-lts`). Pre-Turing cards (Maxwell to Volta) need
+  (`nvidia-open` / `nvidia-open-lts`). On Turing and newer, `nvidia-580xx-dkms` and
+  `nvidia-580xx-open-dkms` are replaced the same way, together with the installed 580xx
+  user-space packages (`nvidia-580xx-utils` → `nvidia-utils`, and the `lib32-`, OpenCL
+  and settings packages), because `linux-cachyos-eac-nvidia-open` needs the current
+  `nvidia-utils`; this is untested on real hardware. Pre-Turing cards (Maxwell to Volta) need
   `linux-cachyos-eac-nvidia-580xx`, which is untested on real hardware. `check` reports a
   blocker if `[cachyos]` does not provide it, or if its `nvidia-580xx-utils` pin does not
   match the installed `nvidia-580xx-utils` (from the AUR); setup and update check both
   again against fresh databases and stop before installing anything (exit code `21`).
-  `nvidia-580xx-dkms` conflicts with the EAC 580xx module (`NVIDIA-MODULE`), so setup
-  replaces it in the same transaction (pacman asks; answer y), and update does the same
-  if it was installed again later; `nvidia-580xx-utils` stays. Neither Arch nor
-  `[cachyos]` has a precompiled 580xx module for `linux`, `linux-lts` and the other Arch
-  kernels, so **your normal kernels boot without the NVIDIA driver afterwards** (nouveau);
-  `check` warns about each of them.
+  `nvidia-580xx-dkms` and `nvidia-580xx-open-dkms` conflict with the EAC 580xx module
+  (`NVIDIA-MODULE`), so setup replaces them in the same transaction (pacman asks; answer
+  y), and update does the same if one was installed again later; `nvidia-580xx-utils`
+  stays. Neither Arch nor `[cachyos]` has a precompiled 580xx module for `linux`,
+  `linux-lts` and the other Arch kernels, so **your normal kernels boot without the NVIDIA
+  driver afterwards** (nouveau). setup and update need your consent for that, see
+  [Kernels that lose the NVIDIA driver](#kernels-that-lose-the-nvidia-driver).
 - Only systemd-boot is used for the EAC boot, with the ESP mounted at `/boot`. A separate
   `/boot` partition, XBOOTLDR, shim/MOK, dracut and non-x86_64 systems are refused.
 
@@ -247,6 +286,7 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
 | `fix fortnite-nvidia` | the workaround itself, set by hand on another NVIDIA machine | yes |
 | GRUB, an existing systemd-boot, Intel CPUs, ASUS / Gigabyte / MSI firmware steps | no | yes |
 | `rollback`, `update` | no | yes |
+| NVIDIA 580xx DKMS replaced (`nvidia-580xx-dkms`, `nvidia-580xx-open-dkms`; Maxwell to Volta and Turing), consent for kernels that lose the NVIDIA driver | no | yes |
 
 Reports from other machines, working or not, are welcome: open an issue with the output of
 `eac-arch check`, and say how far you got (setup phase, game). Read the output before
