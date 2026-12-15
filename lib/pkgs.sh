@@ -43,3 +43,72 @@ pkg_kernels() {
         esac
     done | sort
 }
+
+pkg_qi_field() {
+    # pkg_qi_field <pkg> <Field>: a field of `pacman -Qi`, or rc 1.
+    local out
+    if ! out=$(cmd_output pacman -Qi "$1" 2>/dev/null); then
+        return 1
+    fi
+    sed -n "s/^$2[[:space:]]*:[[:space:]]*//p" <<< "$out" | head -n1
+}
+
+pkg_repo_signed_by() {
+    # pkg_repo_signed_by <pkg> <packager>: the installed package was
+    # installed from a repository with a verified signature ("Validated By"
+    # names Signature) and was built by <packager>. A local makepkg build
+    # (AUR) shows "Validated By : None" and the builder's PACKAGER.
+    local validated packager
+    if [ -z "$2" ]; then
+        return 1
+    fi
+    validated=$(pkg_qi_field "$1" "Validated By" || true)
+    case " $validated " in
+        *" Signature "*) ;;
+        *) return 1 ;;
+    esac
+    packager=$(pkg_qi_field "$1" Packager || true)
+    [ "$packager" = "$2" ]
+}
+
+# --- Packages installed from [cachyos] ---------------------------------------
+#
+# setup and update record the packages their transaction installed from
+# [cachyos] besides the EAC packages (for example nvidia-580xx-utils and its
+# dependencies, which the EAC 580xx module pulls in when they are not
+# installed): $EAC_CACHYOS_RECORD, one package name per line, root only.
+# They are foreign to /etc/pacman.conf like AUR packages, but update must
+# upgrade them from [cachyos] together with the EAC packages (their version
+# pins), and rollback removes them with the EAC packages.
+
+EAC_CACHYOS_RECORD="${EAC_ARCH_STATE_DIR:-/var/lib/eac-arch}/cachyos-packages"
+CACHYOS_RECORDED=""        # recorded packages, space separated
+CACHYOS_RECORD_PRESENT=0   # 1 when the record exists and is readable
+
+cachyos_record_load() {
+    # Reads the record. Missing or unreadable (check without root): empty.
+    local text p
+    CACHYOS_RECORDED=""
+    CACHYOS_RECORD_PRESENT=0
+    if ! text=$(sys_cat "$EAC_CACHYOS_RECORD" 2>/dev/null); then
+        return 0
+    fi
+    CACHYOS_RECORD_PRESENT=1
+    while read -r p; do
+        p=${p%%#*}
+        p=${p%"${p##*[![:space:]]}"}
+        case "$p" in
+            ""|*[!a-zA-Z0-9@._+-]*) continue ;;
+        esac
+        CACHYOS_RECORDED="$CACHYOS_RECORDED $p"
+    done <<< "$text"
+    CACHYOS_RECORDED=${CACHYOS_RECORDED# }
+}
+
+cachyos_recorded() {
+    # cachyos_recorded <pkg>: the package is in the loaded record.
+    case " $CACHYOS_RECORDED " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
+}

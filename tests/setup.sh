@@ -73,7 +73,7 @@ pins_fixtures() {
     # What `pacman -Si` reports from the private databases, generated from
     # the scenario's sync database fixtures. Fixtures that a test wrote
     # itself are kept.
-    local d repo name ver deps base
+    local d repo name ver deps base packager
     base="$FX_CMD/$(_fixture_name pacman --config "$PCONF" --dbpath "$PDB" -Sy)"
     if [ ! -e "$base.out" ]; then
         printf '' | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Sy
@@ -86,13 +86,18 @@ pins_fixtures() {
         name=$(sed -n '/^%NAME%$/{n;p;q}' "$d/desc")
         ver=$(sed -n '/^%VERSION%$/{n;p;q}' "$d/desc")
         deps=$(awk '$0 == "%DEPENDS%" { on = 1; next } /^$/ { on = 0 } on { printf "%s  ", $0 }' "$d/desc")
+        packager=$(sed -n '/^%PACKAGER%$/{n;p;q}' "$d/desc")
         base="$FX_CMD/$(_fixture_name pacman --config "$PCONF" --dbpath "$PDB" -Si "$repo/$name")"
         if [ -e "$base.out" ]; then
             continue
         fi
-        printf 'Repository      : %s\nName            : %s\nVersion         : %s\nDepends On      : %s\n' \
-            "$repo" "$name" "$ver" "${deps:-None}" \
-            | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Si "$repo/$name"
+        {
+            printf 'Repository      : %s\nName            : %s\nVersion         : %s\nDepends On      : %s\n' \
+                "$repo" "$name" "$ver" "${deps:-None}"
+            if [ -n "$packager" ]; then
+                printf 'Packager        : %s\n' "$packager"
+            fi
+        } | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Si "$repo/$name"
     done
 }
 
@@ -1815,6 +1820,159 @@ rc=$(run_setup "$d" setup)
 check_eq "turing open-dkms xanmod batch: rc" 7 "$rc"
 check_true "turing open-dkms xanmod batch: no command run" test ! -e "$d/commands"
 check_true "turing open-dkms xanmod batch: names linux-xanmod" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux-xanmod$' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# --- 28. Packages installed from [cachyos] -----------------------------------------
+REC=/var/lib/eac-arch/cachyos-packages
+NV580_USER="lib32-nvidia-580xx-utils lib32-opencl-nvidia-580xx nvidia-580xx-utils opencl-nvidia-580xx"
+nv580_user_lines() { tr ' ' '\n' <<< "$NV580_USER"; }
+# Maxwell to Volta without any NVIDIA package: the EAC 580xx module pulls
+# nvidia-580xx-utils and its dependencies from [cachyos]. `pacman -Qqm`
+# stands for the state after the transaction (fixtures cannot change in
+# between): they are foreign to /etc/pacman.conf, and were not installed
+# before (`pacman -Q`).
+nv580_pull() {
+    nv580_fstab
+    fx_zfs_pacman_q
+    nv580_user_lines | fx_cmd 0 pacman -Qqm
+    old_ignore_block
+}
+d="$tmp/rec-setup"
+before=$fail
+build "$d" nvidia-580xx nv580_pull
+rc=$(run_setup "$d" setup)
+check_eq "record setup: rc" 0 "$rc"
+check_eq "record setup: the [cachyos] packages are recorded" "$NV580_USER" \
+    "$(grep -v '^#' "$d/root$REC" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+check_eq "record setup: root only" 600 "$(stat -c %a "$d/root$REC" 2>/dev/null)"
+check_true "record setup: says so" grep -q 'Installed from \[cachyos\] with the EAC packages: lib32-nvidia-580xx-utils' "$d/log"
+check_eq "record setup: AUR helpers leave them alone (IgnorePkg)" \
+    "IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 systemd-boot-cachyos-signed cachyos-eac-signing-key $NV580_USER" \
+    "$(grep '^IgnorePkg' "$d/root/etc/pacman.conf")"
+show_log_on_fail "$before" "$d"
+
+# Rollback removes them with the EAC packages, in the same transaction.
+(
+    FX_CMD=$d/cmd
+    for p in $NV580_USER; do
+        printf '%s 580.196.07-2\n' "$p" >> "$FX_CMD/pacman_-Q.out"
+    done
+)
+: > "$d/commands"
+before=$fail
+rc=$(run_rollback "$d" rollback)
+check_eq "record rollback: rc" 0 "$rc"
+check_eq "record rollback: removed with the EAC packages" \
+    "pacman -Rns linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx $NV580_USER" \
+    "$(grep '^pacman -Rns' "$d/commands")"
+check_true "record rollback: plan shows it" grep -qF "run: pacman -Rns linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx $NV580_USER" "$d/log"
+check_true "record rollback: record removed" test ! -e "$d/root$REC"
+show_log_on_fail "$before" "$d"
+
+# Update after such a setup: [cachyos] has a new module and the matching
+# nvidia-580xx-utils. They are upgraded together, not blocked by IgnorePkg.
+nv580_cachyos_machine() {
+    # nv580_cachyos_machine <installed nvidia-580xx-utils> <validated by>
+    installed_machine
+    rm -rf "$FX_ROOT/sys/bus/pci/devices/"*
+    fx_pci 0000:01:00.0 0x030000 0x10de 0x1b80
+    sed -i '/nvidia-open\|nvidia-utils/d' "$FX_CMD/pacman_-Q.out"
+    printf 'linux-cachyos-eac-nvidia-580xx 7.3.7-3\n' >> "$FX_CMD/pacman_-Q.out"
+    for p in $NV580_USER; do
+        printf '%s %s\n' "$p" "$1" >> "$FX_CMD/pacman_-Q.out"
+        fx_qi "$p" "$2" "$FX_CACHYOS_PACKAGER"
+    done
+    nv580_user_lines | fx_cmd 0 pacman -Qqm
+    printf "error: package 'nvidia-580xx-utils' was not found\n" \
+        | fx_cmd 1 pacman --config "$CONF" --dbpath "$CHECKDB" -Si extra/nvidia-580xx-utils
+}
+nv580_cachyos_repo() {
+    # nv580_cachyos_repo <module version> <utils pin> <[cachyos] utils version>
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-nvidia-580xx\nVersion         : %s\nDepends On      : linux-cachyos-eac=7.3.7-3  nvidia-580xx-utils=%s  libglvnd\n' "$1" "$2" \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-nvidia-580xx
+    for p in $NV580_USER; do
+        printf 'Repository      : cachyos\nName            : %s\nVersion         : %s\nPackager        : %s\n' "$p" "$3" "$FX_CACHYOS_PACKAGER" \
+            | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si "cachyos/$p"
+    done
+}
+rec_recorded() {
+    nv580_cachyos_machine 580.196.07-2 Signature
+    nv580_cachyos_repo 7.3.8-1 580.205.01 580.205.01-1
+    { printf '# header\n'; nv580_user_lines; } | fx_file "$REC"
+}
+d="$tmp/rec-update"
+before=$fail
+build "$d" laptop-sdboot-hybrid rec_recorded
+rc=$(run_cmd "$d" update)
+check_eq "record update: rc" 0 "$rc"
+check_eq "record update: one transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu" "$(cat "$d/commands" 2>/dev/null)"
+check_true "record update: pin checked against [cachyos]" grep -q 'linux-cachyos-eac-nvidia-580xx needs nvidia-580xx-utils=580.205.01, \[cachyos\] has 580.205.01-1' "$d/log"
+check_true "record update: not ignored in the eac-arch config" test -z "$(grep -e '^IgnorePkg.*nvidia-580xx' "$d/root/etc/eac-arch/pacman.conf" || true)"
+show_log_on_fail "$before" "$d"
+
+# [cachyos] has the new module, but not yet the nvidia-580xx-utils it pins.
+rec_cachyos_behind() {
+    nv580_cachyos_machine 580.196.07-2 Signature
+    nv580_cachyos_repo 7.3.8-1 580.205.01 580.196.07-2
+    nv580_user_lines | fx_file "$REC"
+}
+d="$tmp/rec-update-behind"
+before=$fail
+build "$d" laptop-sdboot-hybrid rec_cachyos_behind
+rc=$(run_cmd "$d" update)
+check_eq "record update behind: rc" 21 "$rc"
+check_true "record update behind: no transaction" test ! -e "$d/commands"
+check_true "record update behind: says to wait for [cachyos]" grep -q 'has not rebuilt nvidia-580xx-utils' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Set up by an older eac-arch (no record), versions still equal: inferred
+# from the evidence (signed, [cachyos] packager, [cachyos] version), recorded.
+rec_legacy_same() {
+    nv580_cachyos_machine 580.196.07-2 Signature
+    nv580_cachyos_repo 7.3.7-3 580.196.07 580.196.07-2
+}
+d="$tmp/rec-legacy"
+before=$fail
+build "$d" laptop-sdboot-hybrid rec_legacy_same
+rc=$(run_cmd "$d" update)
+check_eq "record legacy: rc" 0 "$rc"
+check_eq "record legacy: inferred and recorded" "$NV580_USER" \
+    "$(grep -v '^#' "$d/root$REC" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+check_eq "record legacy: root only" 600 "$(stat -c %a "$d/root$REC" 2>/dev/null)"
+check_true "record legacy: not ignored in the eac-arch config" test -z "$(grep -e '^IgnorePkg.*nvidia-580xx' "$d/root/etc/eac-arch/pacman.conf" || true)"
+show_log_on_fail "$before" "$d"
+
+# No record, [cachyos] already moved on: not inferred (version differs);
+# update stops and says how to record them. Nothing changes.
+rec_legacy_moved() {
+    nv580_cachyos_machine 580.196.07-2 Signature
+    nv580_cachyos_repo 7.3.8-1 580.205.01 580.205.01-1
+}
+d="$tmp/rec-legacy-moved"
+before=$fail
+build "$d" laptop-sdboot-hybrid rec_legacy_moved
+rc=$(run_cmd "$d" update)
+check_eq "record legacy moved: rc" 21 "$rc"
+check_true "record legacy moved: no transaction" test ! -e "$d/commands"
+check_true "record legacy moved: no record written" test ! -e "$d/root$REC"
+check_true "record legacy moved: says how to record them" grep -qF "printf '%s\n' $NV580_USER | sudo tee -a $REC" "$d/log"
+show_log_on_fail "$before" "$d"
+
+# No record, built from the AUR (Validated By: None): never inferred, never
+# upgraded from [cachyos].
+rec_legacy_aur() {
+    nv580_cachyos_machine 580.196.07-2 None
+    nv580_cachyos_repo 7.3.8-1 580.205.01 580.205.01-1
+}
+d="$tmp/rec-legacy-aur"
+before=$fail
+build "$d" laptop-sdboot-hybrid rec_legacy_aur
+rc=$(run_cmd "$d" update)
+check_eq "record legacy aur: rc" 21 "$rc"
+check_true "record legacy aur: no transaction" test ! -e "$d/commands"
+check_true "record legacy aur: the AUR message" grep -q 'Your nvidia-580xx-utils (AUR)' "$d/log"
+check_true "record legacy aur: no record hint" test -z "$(grep 'sudo tee' "$d/log" || true)"
+check_true "record legacy aur: no record written" test ! -e "$d/root$REC"
 show_log_on_fail "$before" "$d"
 
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"

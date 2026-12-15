@@ -116,6 +116,20 @@ fx_syncdb() {
     } > "$d/desc"
 }
 
+fx_syncdb_field() {
+    # fx_syncdb_field <repo> <name> <version> <FIELD> <value>: adds a field
+    # to a package written by fx_syncdb.
+    printf '%%%s%%\n%s\n\n' "$4" "$5" >> "$FX_CMD/syncdb/$1/$2-$3/desc"
+}
+
+FX_CACHYOS_PACKAGER="CachyOS <admin@cachyos.example>"
+
+fx_qi() {
+    # fx_qi <pkg> <validated by> [packager]: what `pacman -Qi <pkg>` reports.
+    printf 'Name            : %s\nPackager        : %s\nValidated By    : %s\n' "$1" "${3:-Unknown Packager}" "$2" \
+        | fx_cmd 0 pacman -Qi "$1"
+}
+
 # --- Common building blocks ---------------------------------------------
 
 fx_arch_os() {

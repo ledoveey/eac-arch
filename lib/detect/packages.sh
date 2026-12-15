@@ -71,7 +71,7 @@ _check_nvidia_580xx_module() {
     # (as nvidia-utils for nvidia-open); otherwise an installed copy (AUR,
     # never replaced by the eac-arch config) must match. Not installed: the
     # [cachyos] build is installed along with the module.
-    local ver pin inst
+    local ver pin inst repo_ver
     if [ "${GPU_EAC_MODULE:-}" != "$NVIDIA_580XX_EAC_MODULE" ]; then
         return 0
     fi
@@ -104,10 +104,34 @@ _check_nvidia_580xx_module() {
     fi
     if pin_matches "$pin" "$inst"; then
         add_finding ok packages pin.nvidia-580xx-utils.ok "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin, installed $inst"
-    else
-        add_finding blocker packages pin.nvidia-580xx-utils.mismatch "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin, but $inst is installed" \
-            "pacman cannot install both. Wait until the versions match (the AUR and CachyOS rebuild at different times). Never force."
+        return 0
     fi
+    # The [cachyos] build (setup installed it with the module): update
+    # upgrades both from [cachyos] in one transaction.
+    if _nvidia_580xx_utils_from_cachyos; then
+        repo_ver=$(syncdb_version cachyos nvidia-580xx-utils || true)
+        if [ -n "$repo_ver" ] && pin_matches "$pin" "$repo_ver"; then
+            add_finding info packages pin.nvidia-580xx-utils.cachyos "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin; installed $inst is the [cachyos] build, [cachyos] has $repo_ver" \
+                "eac-arch update upgrades both from [cachyos] in one transaction (if an older eac-arch set this machine up, update first asks you to confirm where it came from)."
+        else
+            add_finding warn packages pin.nvidia-580xx-utils.cachyos-mismatch "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin, but [cachyos] has ${repo_ver:-none}" \
+                "CachyOS has not rebuilt nvidia-580xx-utils yet: wait (usually days). Never force."
+        fi
+        return 0
+    fi
+    add_finding blocker packages pin.nvidia-580xx-utils.mismatch "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin, but $inst is installed" \
+        "pacman cannot install both. Wait until the versions match (the AUR and CachyOS rebuild at different times). Never force."
+}
+
+_nvidia_580xx_utils_from_cachyos() {
+    # The installed nvidia-580xx-utils came from [cachyos]: recorded by
+    # setup (readable as root), or installed with a verified signature and
+    # built by the [cachyos] packager. A local (AUR) build never counts.
+    cachyos_record_load
+    if cachyos_recorded nvidia-580xx-utils; then
+        return 0
+    fi
+    pkg_repo_signed_by nvidia-580xx-utils "$(syncdb_field cachyos nvidia-580xx-utils PACKAGER 2>/dev/null | head -n1 || true)"
 }
 
 _check_pin() {
@@ -142,6 +166,7 @@ detect_packages() {
     local area=packages conf sections s src foreign overlap name avail p qi repos
 
     pkgs_load
+    cachyos_record_load
 
     if conf=$(sys_cat /etc/pacman.conf); then
         sections=$(sed -n 's/^[[:space:]]*\[\([^]]*\)\].*/\1/p' <<< "$conf" | grep -v '^options$' || true)
@@ -190,6 +215,13 @@ detect_packages() {
                 case " $EAC_PACKAGES " in
                     *" $name "*) continue ;;
                 esac
+                # Installed from [cachyos] (by setup), not from the AUR.
+                if cachyos_recorded "$name"; then
+                    continue
+                fi
+                if pkg_repo_signed_by "$name" "$(syncdb_field cachyos "$name" PACKAGER 2>/dev/null | head -n1 || true)"; then
+                    continue
+                fi
                 if [ -n "$name" ]; then
                     overlap="$overlap $name"
                 fi

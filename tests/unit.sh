@@ -198,6 +198,41 @@ f "pacman.conf: a block without its end marker is not stripped" strip_quiet "$un
 f "system pacman.conf: a block without its end marker is refused" pacman_system_conf "$unterminated"
 f "eac pacman.conf: a block without its end marker is refused" pacman_eac_conf "$unterminated" ""
 
+# packages recorded as installed from [cachyos]: upgraded by the eac-arch
+# config (not ignored), kept from AUR helpers by the system IgnorePkg
+CACHYOS_RECORDED="nvidia-580xx-utils opencl-nvidia-580xx"
+eac=$(pacman_eac_conf "$once" "yay nvidia-580xx-utils paru opencl-nvidia-580xx")
+t "record: recorded packages are not ignored by the eac-arch config" grep -qx 'IgnorePkg = yay paru' <<< "$eac"
+t "record: system IgnorePkg lists them after the EAC packages" grep -qx 'IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 systemd-boot-cachyos-signed cachyos-eac-signing-key nvidia-580xx-utils opencl-nvidia-580xx' <<< "$(pacman_system_conf "$pc")"
+CACHYOS_RECORDED=""
+rec_root=$(mktemp -d)
+record_load_probe() (
+    EAC_ARCH_SYSROOT=$rec_root
+    mkdir -p "$rec_root/var/lib/eac-arch"
+    printf '# comment\nnvidia-580xx-utils\n\nbad name\n../x\nlib32-nvidia-580xx-utils # trailing\n' > "$rec_root$EAC_CACHYOS_RECORD"
+    cachyos_record_load
+    printf '%s|%s' "$CACHYOS_RECORD_PRESENT" "$CACHYOS_RECORDED"
+)
+eq "record: comments, blanks and invalid names skipped" "1|nvidia-580xx-utils lib32-nvidia-580xx-utils" "$(record_load_probe)"
+record_missing_probe() (
+    EAC_ARCH_SYSROOT=$rec_root/none
+    cachyos_record_load
+    printf '%s|%s' "$CACHYOS_RECORD_PRESENT" "$CACHYOS_RECORDED"
+)
+eq "record: missing" "0|" "$(record_missing_probe)"
+rm -rf "$rec_root"
+origin_probe() (
+    # origin_probe <validated by> <packager> <expected packager>
+    fx_init "$(mktemp -d)"
+    EAC_ARCH_FIXTURES=$FX_CMD
+    fx_qi nvidia-580xx-utils "$1" "$2"
+    if pkg_repo_signed_by nvidia-580xx-utils "$3"; then echo yes; else echo no; fi
+)
+eq "origin: signed [cachyos] build" yes "$(origin_probe Signature "$FX_CACHYOS_PACKAGER" "$FX_CACHYOS_PACKAGER")"
+eq "origin: local build (AUR)" no "$(origin_probe None "$FX_CACHYOS_PACKAGER" "$FX_CACHYOS_PACKAGER")"
+eq "origin: other packager" no "$(origin_probe Signature "Someone <x@example.org>" "$FX_CACHYOS_PACKAGER")"
+eq "origin: unknown [cachyos] packager" no "$(origin_probe Signature "$FX_CACHYOS_PACKAGER" "")"
+
 # actions: dry-run writes nothing, a real write is journaled with a backup.
 # set -e does not apply inside a function called from `if`, so every check
 # returns explicitly.

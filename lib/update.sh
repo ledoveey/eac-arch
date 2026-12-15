@@ -119,7 +119,9 @@ cmd_update() {
         info "Dry run: checks the pins, shows the changes, changes nothing"
     fi
 
-    # The config follows /etc/pacman.conf and the current AUR packages.
+    # The config follows /etc/pacman.conf and the current AUR packages;
+    # packages installed from [cachyos] are upgraded, not ignored.
+    cachyos_record_load
     conf=$(sys_cat /etc/pacman.conf)
     foreign=$(cmd_output pacman -Qqm 2>/dev/null | tr '\n' ' ' || true)
     if ! eac_conf=$(pacman_eac_conf "$conf" "$foreign"); then
@@ -129,10 +131,31 @@ cmd_update() {
     act_begin update
     printf '%s\n' "$eac_conf" | act_write "$EAC_PACMAN_CONF" 644
 
-    if ! pins_check; then
+    if ! pins_sync; then
         err "The EAC packages do not fit the Arch packages; nothing was updated."
         pins_explain
         return 21
+    fi
+    # Set up by an eac-arch without the record of packages installed from
+    # [cachyos]: infer them, conservatively, and leave them out of the
+    # IgnorePkg of the eac-arch config, so they are upgraded with the EAC
+    # packages that pin them.
+    cachyos_infer_legacy
+    if [ -n "$CACHYOS_INFERRED" ]; then
+        printf '%s\n' "$(pacman_eac_conf "$conf" "$foreign")" | act_write "$EAC_PACMAN_CONF" 644
+    fi
+    if ! pins_verify; then
+        err "The EAC packages do not fit the Arch packages; nothing was updated."
+        pins_explain
+        cachyos_unsure_explain
+        return 21
+    fi
+    if [ -n "$CACHYOS_UNSURE" ]; then
+        cachyos_unsure_explain
+    elif [ "$CACHYOS_RECORD_PRESENT" -eq 0 ]; then
+        # Word splitting is intended: one argument per package.
+        # shellcheck disable=SC2086
+        cachyos_record_write $CACHYOS_INFERRED
     fi
     # The IgnorePkg block from an older eac-arch may list fewer EAC packages.
     # Only after the pins fit: a refused update leaves /etc/pacman.conf alone.
@@ -140,6 +163,7 @@ cmd_update() {
 
     info "Updating Arch and the EAC packages in one transaction"
     act_run - pacman --config "$EAC_PACMAN_CONF" -Syu "${extra[@]}"
+    cachyos_record_transaction
 
     # A new systemd-boot-cachyos-signed only lands in /usr; copy it to the ESP.
     BOOT_LOADER=systemd-boot

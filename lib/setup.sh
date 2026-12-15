@@ -297,6 +297,7 @@ setup_phase1() {
     local rc=0
     info "eac-arch setup, phase 1"
     setup_detect
+    cachyos_record_load
 
     if [ "$EAC_ARCH_STATE" = set-up ]; then
         ok "The EAC boot is already set up; nothing to do."

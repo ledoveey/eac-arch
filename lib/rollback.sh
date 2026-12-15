@@ -34,6 +34,7 @@
 RB_RECORDS=()      # "<line>\t<record>" of the phase, newest first
 declare -A RB_UNDONE=()
 RB_ESP_OLD=""      # old ESP mount point, if phase 1 moved the ESP
+RB_PHASE=""        # phase being undone
 
 rollback_usage() {
     cat <<'EOF'
@@ -151,9 +152,31 @@ rb_describe() {
             fi ;;
         run)
             if [ "$1" != - ]; then
-                printf 'run: %s   (undoes: %s)\n' "$1" "${*:2}"
+                printf 'run: %s   (undoes: %s)\n' "$(rb_undo_cmdline "$1")" "${*:2}"
             fi ;;
     esac
+}
+
+rb_undo_cmdline() {
+    # rb_undo_cmdline <recorded undo>: the command line rollback runs for it.
+    # Undoing phase 1's package transaction (pacman -Rns) also removes the
+    # packages recorded as installed from [cachyos] with the EAC packages
+    # (cachyos_record_load), in the same transaction, so none is left behind
+    # without updates. Only those still installed and not listed yet.
+    local line=$1 p
+    case "$RB_PHASE:$line" in
+        "phase1:pacman -Rns "*) ;;
+        *) printf '%s' "$line"; return 0 ;;
+    esac
+    for p in $CACHYOS_RECORDED; do
+        case " $line " in
+            *" $p "*) continue ;;
+        esac
+        if pkg_installed "$p"; then
+            line="$line $p"
+        fi
+    done
+    printf '%s' "$line"
 }
 
 rb_fields() {
@@ -268,7 +291,7 @@ rb_undo() {
             if [ "$1" = - ]; then
                 return 0
             fi
-            read -r -a undo <<< "$1"
+            read -r -a undo <<< "$(rb_undo_cmdline "$1")"
             act_run - "${undo[@]}" ;;
     esac
 }
@@ -342,6 +365,9 @@ cmd_rollback() {
         die "no journal in $EAC_ARCH_STATE_DIR; cannot roll back $phase automatically" 1
     fi
     rb_preflight "$phase" || return
+    RB_PHASE=$phase
+    pkgs_load || true
+    cachyos_record_load
 
     info "eac-arch rollback of $phase"
     if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
@@ -407,6 +433,7 @@ cmd_rollback() {
         act_state phase 1-done
         ok "Phase 2 rolled back. Run rollback again to undo phase 1 (Secure Boot off first)."
     else
+        act_remove "$EAC_CACHYOS_RECORD"
         act_remove "$EAC_ARCH_STATE_DIR/state"
         ok "Phase 1 rolled back: the system is back to its state before setup (except the upgrade)."
         msg "Journal and backups stay in $EAC_ARCH_STATE_DIR."
