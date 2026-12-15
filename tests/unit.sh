@@ -546,6 +546,23 @@ eq "keep: explicitly installed" "" "$(keep_probe "dkms" nvidia-580xx-dkms nvidia
 eq "keep: replaced user space is not kept" "" "$(keep_probe "nvidia-580xx-utils" "nvidia-580xx-dkms nvidia-580xx-utils" nvidia-580xx-dkms nvidia-580xx-utils)"
 eq "keep: current nvidia-utils" "nvidia-utils" "$(keep_probe "nvidia-utils" nvidia-open-dkms nvidia-open-dkms nvidia-utils)"
 
+# pacman_repo_enabled
+repo_probe() (
+    # repo_probe <pacman.conf text> <repo>
+    local r
+    r=$(mktemp -d)
+    EAC_ARCH_SYSROOT=$r
+    mkdir -p "$r/etc"
+    printf '%s\n' "$1" > "$r/etc/pacman.conf"
+    if pacman_repo_enabled "$2"; then echo yes; else echo no; fi
+    rm -rf "$r"
+)
+eq "multilib enabled" yes "$(repo_probe $'[options]\n[multilib]\nInclude = x' multilib)"
+eq "multilib commented out" no "$(repo_probe $'[options]\n#[multilib]\n#Include = x' multilib)"
+eq "multilib with a comment" yes "$(repo_probe $'[options]\n  [multilib] # 32-bit\nInclude = x' multilib)"
+eq "multilib-testing is not multilib" no "$(repo_probe $'[options]\n[multilib-testing]\nInclude = x' multilib)"
+eq "unreadable pacman.conf: no blocker" yes "$(EAC_ARCH_SYSROOT=/nonexistent pacman_repo_enabled multilib && echo yes || echo no)"
+
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

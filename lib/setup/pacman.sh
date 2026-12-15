@@ -294,6 +294,7 @@ PINS_PROBLEM=""   # "" | cachyos (Arch is newer) | arch (Arch is older) | error
 PINS_ZFS=""       # "" | missing (no EAC ZFS module) | utils (zfs-utils pin)
 PINS_R8125=""     # "" | missing (no EAC r8125 module)
 PINS_NVIDIA_580XX=""  # "" | missing (no EAC 580xx module) | utils (installed utils pin)
+                      # | cachyos ([cachyos] utils behind the pin) | multilib (needed, disabled)
 
 _pins_pacman() {
     cmd_output pacman --config "$PINS_CONF" --dbpath "$PINS_CHECKDB" "$@"
@@ -491,6 +492,15 @@ pins_check_nvidia_580xx() {
         return 0
     fi
     if [ -z "$inst" ]; then
+        # Installed from [cachyos] with the module. That build depends on its
+        # lib32 packages, whose own dependencies only [multilib] has.
+        case " $(pins_field cachyos/nvidia-580xx-utils "Depends On" || true) " in
+            *" lib32-"*)
+                if ! pacman_repo_enabled multilib; then
+                    err "nvidia-580xx-utils from [cachyos] needs [multilib], which is not enabled in /etc/pacman.conf"
+                    PINS_NVIDIA_580XX=multilib
+                fi ;;
+        esac
         return 0
     fi
     if pin_matches "$pin" "$inst"; then
@@ -530,6 +540,10 @@ pins_explain() {
         cachyos)
             msg "[cachyos] has not rebuilt nvidia-580xx-utils for $NVIDIA_580XX_EAC_MODULE yet."
             msg "Wait (usually a few days) and run this again." ;;
+        multilib)
+            msg "$NVIDIA_580XX_EAC_MODULE comes with nvidia-580xx-utils from [cachyos], which pulls in"
+            msg "its 32-bit libraries; their dependencies are in [multilib]. Enable [multilib] in"
+            msg "/etc/pacman.conf, run pacman -Syu, and run this again." ;;
     esac
     if [ -z "$PINS_PROBLEM" ]; then
         if [ -n "$PINS_ZFS" ] || [ -n "$PINS_R8125" ] || [ -n "$PINS_NVIDIA_580XX" ]; then

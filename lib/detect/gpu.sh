@@ -139,7 +139,7 @@ nvidia_generation() {
 }
 
 detect_gpu() {
-    local area=gpu d class vendor device count=0 laptop=0 chassis k flavour dkms580 current
+    local area=gpu d class vendor device count=0 laptop=0 chassis k flavour dkms580 current lib32
 
     GPU_KERNELS_WITHOUT_NVIDIA=""
 
@@ -267,6 +267,26 @@ detect_gpu() {
                     "The EAC boot would use nouveau too."
             fi ;;
     esac
+
+    # 580xx on Turing: the 32-bit 580xx packages are swapped for
+    # lib32-nvidia-utils / lib32-opencl-nvidia, which only [multilib] has.
+    if [ "$GPU_EAC_MODULE" = "$NVIDIA_OPEN_EAC_MODULE" ]; then
+        if [ -n "$(nvidia_580xx_dkms_pkgs)" ]; then
+            lib32=""
+            for k in lib32-nvidia-580xx-utils lib32-opencl-nvidia-580xx; do
+                if pkg_installed "$k"; then
+                    lib32="$lib32 $k"
+                fi
+            done
+            lib32=${lib32# }
+            if [ -n "$lib32" ]; then
+                if ! pacman_repo_enabled multilib; then
+                    add_finding blocker "$area" nvidia.580xx-multilib "Replacing $lib32 needs [multilib], which is not enabled in /etc/pacman.conf" \
+                        "The swap to the current driver installs their lib32 counterparts from [multilib]; without it the transaction fails. Enable [multilib] (and run pacman -Syu), or remove $lib32 if you do not need 32-bit applications, then run check again. setup refuses until then; nothing is changed."
+                fi
+            fi
+        fi
+    fi
 
     if [ -n "$GPU_KERNELS_WITHOUT_NVIDIA" ]; then
         add_finding consent "$area" nvidia.kernels-without-nvidia \

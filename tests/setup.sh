@@ -2123,6 +2123,65 @@ check_eq "rollback keep explicit: setup rc" 0 "$rc"
 check_true "rollback keep explicit: no install reason change" test -z "$(grep '^pacman -D' "$d/commands" || true)"
 show_log_on_fail "$before" "$d"
 
+# --- 32. [multilib] needed but not enabled ------------------------------------------
+no_multilib_conf() {
+    printf '[options]\nArchitecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n' \
+        | fx_file /etc/pacman.conf
+}
+# Turing + 580xx swap with lib32-nvidia-580xx-utils: refused before any change.
+d="$tmp/ml-turing"
+before=$fail
+build "$d" turing-580xx-no-multilib r8125_fstab
+snapshot "$d" > "$tmp/ml-turing.before"
+rc=$(run_setup_args "$d" setup "$ACCEPT")
+check_eq "multilib turing: rc" 20 "$rc"
+unchanged "multilib turing" "$d" "$tmp/ml-turing.before"
+check_true "multilib turing: says why" grep -q 'Replacing lib32-nvidia-580xx-utils needs \[multilib\], which is not enabled' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Maxwell to Volta pulling nvidia-580xx-utils from [cachyos]: check sees it
+# (refused before any change) ...
+d="$tmp/ml-pascal"
+before=$fail
+build "$d" nvidia-580xx-no-multilib nv580_fstab
+snapshot "$d" > "$tmp/ml-pascal.before"
+rc=$(run_setup "$d" setup)
+check_eq "multilib pascal: rc" 20 "$rc"
+unchanged "multilib pascal" "$d" "$tmp/ml-pascal.before"
+show_log_on_fail "$before" "$d"
+# ... and without a [cachyos] database for check (as setup runs offline
+# before [cachyos] was ever synced), the pins step stops before installing.
+ml_pascal_pins_only() {
+    nv580_fstab
+    printf 'Repository      : cachyos\nName            : nvidia-580xx-utils\nVersion         : 580.196.07-2\nDepends On      : libglvnd  opencl-nvidia-580xx=580.196.07  lib32-nvidia-580xx-utils=580.196.07\n' \
+        | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Si cachyos/nvidia-580xx-utils
+    rm -rf "$FX_CMD/syncdb/cachyos/nvidia-580xx-utils-"*
+}
+d="$tmp/ml-pascal-pins"
+before=$fail
+build "$d" nvidia-580xx-no-multilib ml_pascal_pins_only
+rc=$(run_setup "$d" setup)
+check_eq "multilib pascal pins: rc" 21 "$rc"
+check_true "multilib pascal pins: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
+check_true "multilib pascal pins: says why" grep -q 'Enable \[multilib\] in' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# update: nvidia-580xx-dkms reinstalled on Turing with lib32 packages, no
+# [multilib]: refused before any change.
+tu_580xx_again_no_multilib() {
+    tu_580xx_again
+    printf 'lib32-nvidia-580xx-utils 580.196.07-1\n' >> "$FX_CMD/pacman_-Q.out"
+    no_multilib_conf
+}
+d="$tmp/up-ml-turing"
+before=$fail
+build "$d" laptop-sdboot-hybrid tu_580xx_again_no_multilib
+snapshot "$d" > "$tmp/up-ml-turing.before"
+rc=$(run_cmd "$d" update "$ACCEPT")
+check_eq "update multilib turing: rc" 20 "$rc"
+unchanged "update multilib turing" "$d" "$tmp/up-ml-turing.before"
+show_log_on_fail "$before" "$d"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

@@ -44,6 +44,16 @@ pkg_kernels() {
     done | sort
 }
 
+pacman_repo_enabled() {
+    # pacman_repo_enabled <repo>: /etc/pacman.conf has a [<repo>] section.
+    # An unreadable pacman.conf counts as enabled (unknown, no blocker).
+    local conf
+    if ! conf=$(sys_cat /etc/pacman.conf); then
+        return 0
+    fi
+    grep -q "^[[:space:]]*\[$1\][[:space:]]*\(#.*\)\{0,1\}$" <<< "$conf"
+}
+
 pkg_qi_field() {
     # pkg_qi_field <pkg> <Field>: a field of `pacman -Qi`, or rc 1.
     local out

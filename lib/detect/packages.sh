@@ -99,6 +99,15 @@ _check_nvidia_580xx_module() {
         return 0
     fi
     if [ -z "$inst" ]; then
+        # The [cachyos] build depends on its lib32 packages, whose own
+        # dependencies (lib32-gcc-libs, ...) only [multilib] has.
+        if syncdb_field cachyos nvidia-580xx-utils DEPENDS 2>/dev/null | grep -q '^lib32-'; then
+            if ! pacman_repo_enabled multilib; then
+                add_finding blocker packages nvidia-580xx.multilib "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils from [cachyos], which needs [multilib]; it is not enabled in /etc/pacman.conf" \
+                    "Enable [multilib] (and run pacman -Syu), then run check again. setup stops before installing anything until then."
+                return 0
+            fi
+        fi
         add_finding ok packages pin.nvidia-580xx-utils.ok "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin; setup installs it from [cachyos]"
         return 0
     fi
