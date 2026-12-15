@@ -134,6 +134,14 @@ detect_boot_loader() {
     esac
     if efivar_exists StubInfo "$EFI_LOADER_GUID"; then
         BOOT_LOADER=uki
+        # ZFSBootMenu EFI images are built on systemd-stub, and StubInfo is
+        # still set after ZFSBootMenu kexecs into the real kernel.
+        if efi_load_bootmgr; then
+            line=$(efi_boot_entry "$(efi_boot_current)")
+            case "${line,,}" in
+                *zfsbootmenu*|*"\\efi\\zbm\\"*) BOOT_LOADER=zfsbootmenu ;;
+            esac
+        fi
         return 0
     fi
     BOOT_LOADER=unknown
