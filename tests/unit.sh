@@ -496,6 +496,20 @@ gpu_plan() {
 }
 eq "plan: Maxwell to Volta" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx" "$(gpu_plan "$NVIDIA_580XX_EAC_MODULE" maxwell-volta)"
 
+# Maxwell to Volta: current-branch packages that conflict with the 580xx module
+legacy_current() {
+    # legacy_current <pacman -Q names...>
+    local n
+    PKG_VERSION=()
+    for n in "$@"; do PKG_VERSION[$n]=1; done
+    nvidia_current_on_legacy
+}
+eq "legacy current: nvidia-dkms + nvidia-utils" "nvidia-utils nvidia-dkms" "$(legacy_current nvidia-dkms nvidia-utils)"
+eq "legacy current: 580xx only" "" "$(legacy_current nvidia-580xx-dkms nvidia-580xx-utils opencl-nvidia)"
+eq "legacy current: opencl without 580xx utils" "opencl-nvidia lib32-opencl-nvidia" "$(legacy_current opencl-nvidia lib32-opencl-nvidia)"
+eq "legacy current: open modules" "nvidia-utils lib32-nvidia-utils nvidia-open" "$(legacy_current nvidia-open nvidia-utils lib32-nvidia-utils)"
+PKG_VERSION=()
+
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

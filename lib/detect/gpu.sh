@@ -35,6 +35,37 @@ NVIDIA_580XX_DKMS="nvidia-580xx-dkms nvidia-580xx-open-dkms"
 # package conflicts with its counterpart.
 NVIDIA_580XX_USERSPACE="nvidia-580xx-utils:nvidia-utils lib32-nvidia-580xx-utils:lib32-nvidia-utils opencl-nvidia-580xx:opencl-nvidia lib32-opencl-nvidia-580xx:lib32-opencl-nvidia nvidia-580xx-settings:nvidia-settings libxnvctrl-580xx:libxnvctrl"
 
+# Packages of the current NVIDIA branch. On Maxwell to Volta they cannot
+# stay next to the EAC 580xx module: it needs nvidia-580xx-utils, which
+# conflicts with nvidia-utils (and the [cachyos] build pulls opencl and
+# lib32 580xx packages that conflict with the current ones); the module
+# packages depend on nvidia-utils=<current>. The current branch no longer
+# supports these GPUs, and nvidia-dkms is gone from [extra] (cachyos.db and
+# extra.db, 2026-12-07), so there is no clear replacement to pick for the
+# user: check reports a blocker and setup and update refuse.
+NVIDIA_CURRENT_BRANCH="nvidia-utils lib32-nvidia-utils nvidia-dkms nvidia nvidia-lts nvidia-open-dkms nvidia-open nvidia-open-lts"
+
+nvidia_current_on_legacy() {
+    # Installed current-branch packages that conflict with the EAC 580xx
+    # module, space separated.
+    local p out=""
+    for p in $NVIDIA_CURRENT_BRANCH; do
+        if pkg_installed "$p"; then
+            out="$out $p"
+        fi
+    done
+    # Without an installed nvidia-580xx-utils, the [cachyos] one comes with
+    # opencl-nvidia-580xx and lib32-opencl-nvidia-580xx.
+    if ! pkg_installed nvidia-580xx-utils; then
+        for p in opencl-nvidia lib32-opencl-nvidia; do
+            if pkg_installed "$p"; then
+                out="$out $p"
+            fi
+        done
+    fi
+    printf '%s' "${out# }"
+}
+
 nvidia_580xx_dkms_pkgs() {
     # Installed 580xx DKMS packages, one per line.
     local p
@@ -108,7 +139,7 @@ nvidia_generation() {
 }
 
 detect_gpu() {
-    local area=gpu d class vendor device count=0 laptop=0 chassis k flavour dkms580
+    local area=gpu d class vendor device count=0 laptop=0 chassis k flavour dkms580 current
 
     GPU_KERNELS_WITHOUT_NVIDIA=""
 
@@ -177,6 +208,15 @@ detect_gpu() {
         fi
     done
     flavour=${flavour# }
+
+    if [ "$GPU_NVIDIA_GEN" = maxwell-volta ]; then
+        current=$(nvidia_current_on_legacy)
+        if [ -n "$current" ]; then
+            add_finding blocker "$area" nvidia.legacy-current "Current NVIDIA driver branch on a Maxwell to Volta GPU: $current" \
+                "The EAC boot needs $NVIDIA_580XX_EAC_MODULE and nvidia-580xx-utils, which conflict with these packages, and the current branch no longer supports this GPU. Switch to the 580xx branch first (for example nvidia-580xx-dkms and nvidia-580xx-utils from the AUR), reboot and run check again. setup refuses until then; nothing is changed."
+            return 0
+        fi
+    fi
 
     case " $flavour " in
         *" nvidia-open-dkms "*)

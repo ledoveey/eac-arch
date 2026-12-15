@@ -1975,6 +1975,47 @@ check_true "record legacy aur: no record hint" test -z "$(grep 'sudo tee' "$d/lo
 check_true "record legacy aur: no record written" test ! -e "$d/root$REC"
 show_log_on_fail "$before" "$d"
 
+# --- 29. Maxwell to Volta on the current NVIDIA branch: refused ---------------------
+d="$tmp/mv-current"
+before=$fail
+build "$d" maxwell-current-dkms nv580_fstab
+snapshot "$d" > "$tmp/mv-current.before"
+rc=$(run_setup_args "$d" setup "$ACCEPT")
+check_eq "maxwell current branch: rc" 20 "$rc"
+unchanged "maxwell current branch" "$d" "$tmp/mv-current.before"
+check_true "maxwell current branch: names the packages" grep -q 'Current NVIDIA driver branch on a Maxwell to Volta GPU: nvidia-utils nvidia-dkms' "$d/log"
+check_true "maxwell current branch: says what to do" grep -q 'Switch to the 580xx branch first' "$d/log"
+show_log_on_fail "$before" "$d"
+
+d="$tmp/mv-current-open"
+before=$fail
+build "$d" maxwell-current-open nv580_fstab
+snapshot "$d" > "$tmp/mv-current-open.before"
+rc=$(run_setup "$d" setup)
+check_eq "maxwell current open: rc" 20 "$rc"
+unchanged "maxwell current open" "$d" "$tmp/mv-current-open.before"
+show_log_on_fail "$before" "$d"
+
+# After setup, nvidia-utils and nvidia-open were installed on the Pascal
+# machine (the EAC 580xx module and nvidia-580xx-utils went away with it):
+# update refuses instead of a transaction that cannot work.
+mv_current_installed() {
+    nv580_installed_ok
+    rm -rf "$FX_ROOT/sys/bus/pci/devices/"*
+    fx_pci 0000:01:00.0 0x030000 0x10de 0x1b80
+    sed -i '/580xx/d' "$FX_CMD/pacman_-Q.out"
+    printf 'nvidia-open 620.85.02-2\nnvidia-utils 620.85.02-1\n' >> "$FX_CMD/pacman_-Q.out"
+}
+d="$tmp/up-mv-current"
+before=$fail
+build "$d" laptop-sdboot-hybrid mv_current_installed
+snapshot "$d" > "$tmp/up-mv-current.before"
+rc=$(run_cmd "$d" update "$ACCEPT")
+check_eq "update maxwell current branch: rc" 20 "$rc"
+unchanged "update maxwell current branch" "$d" "$tmp/up-mv-current.before"
+check_true "update maxwell current branch: says why" grep -q 'Current NVIDIA driver branch on a Maxwell to Volta GPU: nvidia-utils nvidia-open' "$d/log"
+show_log_on_fail "$before" "$d"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

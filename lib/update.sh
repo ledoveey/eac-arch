@@ -14,9 +14,10 @@
 # failed after the update, 7 consent needed (the update would replace
 # nvidia-580xx-dkms or nvidia-580xx-open-dkms, kernels would lose their
 # NVIDIA driver, and there is no terminal to ask; nothing changed),
-# 21 waiting for CachyOS (pins do not match, or a needed EAC module such as
-# linux-cachyos-eac-zfs, -r8125 or -nvidia-580xx is missing; nothing
-# changed).
+# 20 the installed NVIDIA driver cannot be handled (for example the current
+# branch on a Maxwell to Volta GPU; nothing changed), 21 waiting for CachyOS
+# (pins do not match, or a needed EAC module such as linux-cachyos-eac-zfs,
+# -r8125 or -nvidia-580xx is missing; nothing changed).
 
 # shellcheck source=setup.sh
 . "$EAC_ARCH_LIB/setup.sh"
@@ -39,10 +40,30 @@ and changes nothing. Needs root.
 
 Exit codes: 0 updated, 4 declined, 5 verification failed after the update,
 7 consent needed (no terminal to ask, see --accept-kernels-without-nvidia),
-21 waiting for CachyOS (pins do not match, or a needed EAC module such as
+20 the installed NVIDIA driver cannot be handled (see the message; nothing
+changed), 21 waiting for CachyOS (pins do not match, or a needed EAC module such as
 linux-cachyos-eac-zfs, linux-cachyos-eac-r8125 or
 linux-cachyos-eac-nvidia-580xx is missing; nothing changed).
 EOF
+}
+
+update_gpu_supported() {
+    # rc 1 (after explaining) when detect_gpu found a blocker: an NVIDIA
+    # driver setup would refuse, installed since setup. Nothing changed.
+    local f level area
+    for f in "${FINDINGS[@]}"; do
+        level=${f%%$'\t'*}
+        area=${f#*$'\t'}
+        area=${area%%$'\t'*}
+        if [ "$level" = blocker ]; then
+            if [ "$area" = gpu ]; then
+                render_human gpu
+                err "update cannot go on with this NVIDIA driver (see [STOP] above); nothing was changed."
+                return 1
+            fi
+        fi
+    done
+    return 0
 }
 
 cmd_update() {
@@ -94,6 +115,9 @@ cmd_update() {
     # lose their NVIDIA driver. Only the 580xx module is handled here: for
     # other GPUs update keeps what is installed.
     detect_gpu
+    if ! update_gpu_supported; then
+        return 20
+    fi
     if [ "$GPU_EAC_MODULE" = "$NVIDIA_580XX_EAC_MODULE" ]; then
         if ! pkg_installed "$NVIDIA_580XX_EAC_MODULE"; then
             info "NVIDIA 580xx GPU: installing $NVIDIA_580XX_EAC_MODULE in the same transaction"
