@@ -217,8 +217,15 @@ detect_gpu() {
                     "Untested combination."
             fi ;;
         *)
-            add_finding warn "$area" nvidia.nouveau "No NVIDIA driver package installed (nouveau)" \
-                "The EAC boot would use nouveau too." ;;
+            if [ -n "$GPU_EAC_MODULE" ] && pkg_installed "$GPU_EAC_MODULE"; then
+                # After setup replaced a 580xx DKMS package: only the EAC
+                # kernel has an NVIDIA module.
+                add_finding info "$area" nvidia.eac-only "NVIDIA driver only in the EAC boot ($GPU_EAC_MODULE)" \
+                    "Your other kernels have no NVIDIA module and use nouveau."
+            else
+                add_finding warn "$area" nvidia.nouveau "No NVIDIA driver package installed (nouveau)" \
+                    "The EAC boot would use nouveau too."
+            fi ;;
     esac
 
     if [ -n "$GPU_KERNELS_WITHOUT_NVIDIA" ]; then
