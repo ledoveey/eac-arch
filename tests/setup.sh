@@ -182,7 +182,7 @@ bootctl install" "$(cat "$d/commands" 2>/dev/null)"
 check_true "grub: plan names the replaced package" grep -q 'replacing nvidia-open-dkms in the same transaction (pacman asks; answer y)' "$d/log"
 check_true "grub: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-open-dkms' "$d/log"
 check_true "grub: system pacman.conf has the IgnorePkg block" \
-    grep -qx 'IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx systemd-boot-cachyos-signed cachyos-eac-signing-key' "$r/etc/pacman.conf"
+    grep -qx 'IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 systemd-boot-cachyos-signed cachyos-eac-signing-key' "$r/etc/pacman.conf"
 check_true "grub: system pacman.conf has no [cachyos]" test -z "$(grep -x '\[cachyos\]' "$r/etc/pacman.conf" || true)"
 check_eq "grub: eac pacman.conf ends with [cachyos]" "[cachyos]
 Include = /etc/eac-arch/cachyos-mirrorlist" "$(tail -n2 "$r/etc/eac-arch/pacman.conf")"
@@ -1226,6 +1226,238 @@ build "$d" laptop-sdboot-hybrid r8125_after_setup_gone
 rc=$(run_cmd "$d" update)
 check_eq "update r8125 gone: rc" 21 "$rc"
 check_true "update r8125 gone: no transaction" test ! -e "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# --- 25. NVIDIA 580xx (Maxwell to Volta) ------------------------------------------
+nv580_fstab() {
+    r8125_fstab
+    printf "error: package 'nvidia-580xx-utils' was not found\n" \
+        | fx_cmd 1 pacman --config "$PCONF" --dbpath "$PDB" -Si extra/nvidia-580xx-utils
+}
+nv580_pkg_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx"
+
+# The installed nvidia-580xx-utils (AUR) fits the pin: installed with the kernel.
+d="$tmp/nv580"
+before=$fail
+build "$d" nvidia-580xx nv580_fstab
+rc=$(run_setup "$d" setup)
+check_eq "nv580: rc" 0 "$rc"
+check_true "nv580: module in the package transaction" grep -qxF "$nv580_pkg_line" "$d/commands"
+check_true "nv580: module found in the fresh databases" grep -q 'NVIDIA 580xx: linux-cachyos-eac-nvidia-580xx 7.3.7-3 found in \[cachyos\]' "$d/log"
+check_true "nv580: pin checked against the installed utils" grep -q 'linux-cachyos-eac-nvidia-580xx needs nvidia-580xx-utils=580.196.07, installed 580.196.07-1' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# The fresh databases have no EAC 580xx module: stop before installing anything.
+nv580_module_gone() {
+    nv580_fstab
+    printf "error: package 'linux-cachyos-eac-nvidia-580xx' was not found\n" \
+        | fx_cmd 1 pacman --config "$PCONF" --dbpath "$PDB" -Si cachyos/linux-cachyos-eac-nvidia-580xx
+}
+d="$tmp/nv580-gone"
+before=$fail
+build "$d" nvidia-580xx nv580_module_gone
+rc=$(run_setup "$d" setup)
+check_eq "nv580 gone: rc" 21 "$rc"
+check_true "nv580 gone: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
+check_true "nv580 gone: no boot entry" test ! -e "$d/root/boot/loader/entries/cachyos-eac.conf"
+check_true "nv580 gone: says why" grep -q 'This NVIDIA GPU needs linux-cachyos-eac-nvidia-580xx, but \[cachyos\] has no such package' "$d/log"
+check_true "nv580 gone: explains" grep -q 'the EAC kernel loads no other NVIDIA driver' "$d/log"
+check_true "nv580 gone: never force" grep -q 'Never force it' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# The fresh module pins another nvidia-580xx-utils than the installed one.
+nv580_utils_newer() {
+    nv580_fstab
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-nvidia-580xx\nVersion         : 7.3.8-1\nDepends On      : linux-cachyos-eac=7.3.8-1  nvidia-580xx-utils=580.205.01  libglvnd\n' \
+        | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Si cachyos/linux-cachyos-eac-nvidia-580xx
+}
+d="$tmp/nv580-utils"
+before=$fail
+build "$d" nvidia-580xx nv580_utils_newer
+rc=$(run_setup "$d" setup)
+check_eq "nv580 utils: rc" 21 "$rc"
+check_true "nv580 utils: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
+check_true "nv580 utils: names the mismatch" grep -q 'needs nvidia-580xx-utils=580.205.01, but 580.196.07-1 is installed' "$d/log"
+check_true "nv580 utils: says what to wait for" grep -q 'Wait until both are built for the same 580xx release' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# [extra] provides nvidia-580xx-utils, newer than the pin: compared like
+# nvidia-utils for nvidia-open (wait for CachyOS).
+nv580_extra_ahead() {
+    r8125_fstab
+    printf 'Repository      : extra\nName            : nvidia-580xx-utils\nVersion         : 580.205.01-1\n' \
+        | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Si extra/nvidia-580xx-utils
+}
+d="$tmp/nv580-extra"
+before=$fail
+build "$d" nvidia-580xx nv580_extra_ahead
+rc=$(run_setup "$d" setup)
+check_eq "nv580 extra ahead: rc" 21 "$rc"
+check_true "nv580 extra ahead: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
+check_true "nv580 extra ahead: names the versions" grep -q 'needs nvidia-580xx-utils=580.196.07, but \[extra\] has 580.205.01-1' "$d/log"
+check_true "nv580 extra ahead: says Arch is ahead" grep -q 'Arch is ahead' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# check already sees no module in [cachyos]: refused before any change.
+d="$tmp/nv580-missing"
+build "$d" nvidia-580xx-missing nv580_fstab
+snapshot "$d" > "$tmp/nv580-missing.before"
+rc=$(run_setup "$d" setup)
+check_eq "nv580 missing: rc" 20 "$rc"
+snapshot "$d" > "$tmp/nv580-missing.after"
+check_true "nv580 missing: fake root unchanged" cmp -s "$tmp/nv580-missing.before" "$tmp/nv580-missing.after"
+check_true "nv580 missing: no command run" test ! -e "$d/commands"
+
+# Update with the EAC 580xx module installed (instead of nvidia-open).
+nv580_installed() {
+    installed_machine
+    sed -i '/nvidia-open\|nvidia-utils/d' "$FX_CMD/pacman_-Q.out"
+    printf 'linux-cachyos-eac-nvidia-580xx 7.3.7-3\nnvidia-580xx-utils 580.196.07-1\n' >> "$FX_CMD/pacman_-Q.out"
+    printf "error: package 'nvidia-580xx-utils' was not found\n" \
+        | fx_cmd 1 pacman --config "$CONF" --dbpath "$CHECKDB" -Si extra/nvidia-580xx-utils
+}
+nv580_installed_ok() {
+    nv580_installed
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-nvidia-580xx\nVersion         : 7.3.7-3\nDepends On      : linux-cachyos-eac=7.3.7-3  nvidia-580xx-utils=580.196.07  libglvnd\n' \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-nvidia-580xx
+}
+d="$tmp/up-nv580"
+before=$fail
+build "$d" laptop-sdboot-hybrid nv580_installed_ok
+rc=$(run_cmd "$d" update)
+check_eq "update nv580: rc" 0 "$rc"
+check_eq "update nv580: one transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu" "$(cat "$d/commands" 2>/dev/null)"
+check_true "update nv580: pin checked" grep -q 'linux-cachyos-eac-nvidia-580xx needs nvidia-580xx-utils=580.196.07, installed 580.196.07-1' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Update: the EAC 580xx module is gone from [cachyos]: nothing changes.
+nv580_installed_gone() {
+    nv580_installed
+    printf "error: package 'linux-cachyos-eac-nvidia-580xx' was not found\n" \
+        | fx_cmd 1 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-nvidia-580xx
+}
+d="$tmp/up-nv580-gone"
+before=$fail
+build "$d" laptop-sdboot-hybrid nv580_installed_gone
+rc=$(run_cmd "$d" update)
+check_eq "update nv580 gone: rc" 21 "$rc"
+check_true "update nv580 gone: no transaction" test ! -e "$d/commands"
+check_true "update nv580 gone: says why" grep -q 'This NVIDIA GPU needs linux-cachyos-eac-nvidia-580xx, but \[cachyos\] has no such package' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Update: the fresh module pins another nvidia-580xx-utils: nothing changes.
+nv580_installed_utils() {
+    nv580_installed
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-nvidia-580xx\nVersion         : 7.3.8-1\nDepends On      : linux-cachyos-eac=7.3.8-1  nvidia-580xx-utils=580.205.01  libglvnd\n' \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-nvidia-580xx
+}
+d="$tmp/up-nv580-utils"
+before=$fail
+build "$d" laptop-sdboot-hybrid nv580_installed_utils
+rc=$(run_cmd "$d" update)
+check_eq "update nv580 utils: rc" 21 "$rc"
+check_true "update nv580 utils: no transaction" test ! -e "$d/commands"
+check_true "update nv580 utils: names the mismatch" grep -q 'needs nvidia-580xx-utils=580.205.01, but 580.196.07-1 is installed' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# --- 26. IgnorePkg block from an older eac-arch ------------------------------------
+OLD_IGNORE='IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx systemd-boot-cachyos-signed cachyos-eac-signing-key'
+NEW_IGNORE='IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 systemd-boot-cachyos-signed cachyos-eac-signing-key'
+old_ignore_block() {
+    # /etc/pacman.conf as an older eac-arch left it.
+    {
+        printf '[options]\n# eac-arch: begin (EAC packages come from [cachyos] via eac-arch update)\n%s\n# eac-arch: end\n' "$OLD_IGNORE"
+        printf 'Architecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n'
+        printf '[extra]\nInclude = /etc/pacman.d/mirrorlist\n\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n'
+    } | fx_file /etc/pacman.conf
+}
+ignore_ok() {
+    # ignore_ok <description> <pacman.conf>: one block, with the current list,
+    # and the rest of the file as before.
+    check_eq "$1: one eac-arch block" 1 "$(grep -cx '# eac-arch: begin (EAC packages come from \[cachyos\] via eac-arch update)' "$2")"
+    check_eq "$1: current IgnorePkg line" "$NEW_IGNORE" "$(grep '^IgnorePkg' "$2")"
+    check_eq "$1: the rest is unchanged" "[options]
+Architecture = auto
+
+[core]
+Include = /etc/pacman.d/mirrorlist
+
+[extra]
+Include = /etc/pacman.d/mirrorlist
+
+[multilib]
+Include = /etc/pacman.d/mirrorlist" "$(grep -v -e '^# eac-arch:' -e '^IgnorePkg' "$2")"
+}
+pacman_conf_writes() {
+    # pacman_conf_writes <dir>: journal entries that wrote /etc/pacman.conf.
+    grep -cP '\twrite\t/etc/pacman.conf\t' "$1/root/var/lib/eac-arch/journal" || true
+}
+
+# setup re-run after it stopped for the pins (phase 1 again): the old block
+# is upgraded on the first run and left alone on the second.
+old_ignore_pins_ahead() {
+    old_ignore_block
+    printf 'UUID=0000-0000 /boot vfat rw 0 2\n' | fx_file /etc/fstab
+}
+d="$tmp/ignore-rerun"
+before=$fail
+build "$d" laptop-sdboot-hybrid old_ignore_pins_ahead
+rc=$(run_setup "$d" setup)
+check_eq "ignore re-run: first rc" 21 "$rc"
+ignore_ok "ignore re-run: first" "$d/root/etc/pacman.conf"
+cp "$d/root/etc/pacman.conf" "$tmp/ignore-rerun.first"
+rc=$(run_setup "$d" setup)
+check_eq "ignore re-run: second rc" 21 "$rc"
+check_true "ignore re-run: second run leaves pacman.conf as it is" cmp -s "$tmp/ignore-rerun.first" "$d/root/etc/pacman.conf"
+check_eq "ignore re-run: written once" 1 "$(pacman_conf_writes "$d")"
+show_log_on_fail "$before" "$d"
+
+# A full phase 1 over the old block.
+old_ignore_pins_match() {
+    laptop_pins_match
+    old_ignore_block
+}
+d="$tmp/ignore-setup"
+before=$fail
+build "$d" laptop-sdboot-hybrid old_ignore_pins_match
+rc=$(run_setup "$d" setup)
+check_eq "ignore setup: rc" 0 "$rc"
+ignore_ok "ignore setup" "$d/root/etc/pacman.conf"
+show_log_on_fail "$before" "$d"
+
+# update on a machine set up by an older eac-arch upgrades the block once.
+old_ignore_installed() {
+    installed_machine
+    old_ignore_block
+}
+d="$tmp/ignore-update"
+before=$fail
+build "$d" laptop-sdboot-hybrid old_ignore_installed
+cp "$d/root/etc/pacman.conf" "$tmp/ignore-update.orig"
+rc=$(run_cmd "$d" --dry-run update)
+check_eq "ignore update dry-run: rc" 0 "$rc"
+check_true "ignore update dry-run: pacman.conf unchanged" cmp -s "$tmp/ignore-update.orig" "$d/root/etc/pacman.conf"
+check_true "ignore update dry-run: shows the new line" grep -qF "+$NEW_IGNORE" "$d/log"
+rc=$(run_cmd "$d" update)
+check_eq "ignore update: rc" 0 "$rc"
+check_true "ignore update: says so" grep -q 'updating the eac-arch IgnorePkg block in /etc/pacman.conf' "$d/log"
+ignore_ok "ignore update" "$d/root/etc/pacman.conf"
+cp "$d/root/etc/pacman.conf" "$tmp/ignore-update.first"
+rc=$(run_cmd "$d" update)
+check_eq "ignore update again: rc" 0 "$rc"
+check_true "ignore update again: pacman.conf as it is" cmp -s "$tmp/ignore-update.first" "$d/root/etc/pacman.conf"
+check_true "ignore update again: nothing to say" test -z "$(grep 'IgnorePkg block' "$d/log" || true)"
+check_eq "ignore update: written once" 1 "$(pacman_conf_writes "$d")"
+show_log_on_fail "$before" "$d"
+
+# update never adds a block that is not there.
+d="$tmp/ignore-none"
+before=$fail
+build "$d" laptop-sdboot-hybrid installed_machine
+cp "$d/root/etc/pacman.conf" "$tmp/ignore-none.orig"
+rc=$(run_cmd "$d" update)
+check_eq "ignore none: rc" 0 "$rc"
+check_true "ignore none: pacman.conf unchanged" cmp -s "$tmp/ignore-none.orig" "$d/root/etc/pacman.conf"
 show_log_on_fail "$before" "$d"
 
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"

@@ -14,6 +14,7 @@ GPU_NVIDIA=0
 GPU_NVIDIA_GEN=""     # turing+ | maxwell-volta | old
 GPU_NVIDIA_NAME=""
 GPU_EAC_MODULE=""     # package the EAC boot needs, if any
+NVIDIA_580XX_EAC_MODULE=linux-cachyos-eac-nvidia-580xx
 
 nvidia_generation() {
     # nvidia_generation <pci device id, e.g. 0x2489>: approximate generation
@@ -83,7 +84,7 @@ detect_gpu() {
         maxwell-volta)
             add_finding warn "$area" nvidia.legacy "$GPU_NVIDIA_NAME, Maxwell to Volta (580xx branch)" \
                 "Needs linux-cachyos-eac-nvidia-580xx; this path is not tested yet."
-            GPU_EAC_MODULE=linux-cachyos-eac-nvidia-580xx ;;
+            GPU_EAC_MODULE=$NVIDIA_580XX_EAC_MODULE ;;
         old)
             add_finding warn "$area" nvidia.old "$GPU_NVIDIA_NAME, older than Maxwell" \
                 "No signed NVIDIA module exists for it; the EAC boot would use nouveau." ;;

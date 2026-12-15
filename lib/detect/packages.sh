@@ -4,7 +4,8 @@
 # Detector: pacman configuration, version pins of the EAC packages, AUR
 # packages that also exist in [cachyos], free space on the root fs.
 #
-# linux-cachyos-eac-nvidia-open pins an exact nvidia-utils version and
+# linux-cachyos-eac-nvidia-open pins an exact nvidia-utils version,
+# linux-cachyos-eac-nvidia-580xx an exact nvidia-580xx-utils version and
 # systemd-boot-cachyos-signed an exact systemd version. When Arch is ahead of
 # CachyOS, the only safe action is to wait.
 
@@ -61,6 +62,52 @@ _check_r8125_module() {
         return 0
     fi
     add_finding ok packages r8125.module "$R8125_EAC_MODULE $ver is in [cachyos]"
+}
+
+_check_nvidia_580xx_module() {
+    # Maxwell to Volta: the signed EAC 580xx module must exist in [cachyos],
+    # and its nvidia-580xx-utils pin must fit. That package is not in the
+    # Arch repositories: when [extra] has it, the pin is compared with it
+    # (as nvidia-utils for nvidia-open); otherwise an installed copy (AUR,
+    # never replaced by the eac-arch config) must match. Not installed: the
+    # [cachyos] build is installed along with the module.
+    local ver pin inst
+    if [ "${GPU_EAC_MODULE:-}" != "$NVIDIA_580XX_EAC_MODULE" ]; then
+        return 0
+    fi
+    if ! syncdb_has_repo cachyos; then
+        add_finding info packages nvidia-580xx.module-unknown "Could not look up $NVIDIA_580XX_EAC_MODULE ([cachyos] database not available)" \
+            "setup checks it against fresh databases and stops before installing anything if it is missing."
+        return 0
+    fi
+    if ! ver=$(syncdb_version cachyos "$NVIDIA_580XX_EAC_MODULE"); then
+        add_finding blocker packages nvidia-580xx.module-missing "This NVIDIA GPU needs $NVIDIA_580XX_EAC_MODULE, but [cachyos] has none" \
+            "The EAC kernel loads only the signed NVIDIA module. setup refuses."
+        return 0
+    fi
+    add_finding ok packages nvidia-580xx.module "$NVIDIA_580XX_EAC_MODULE $ver is in [cachyos]"
+    if syncdb_has_repo extra; then
+        if syncdb_version extra nvidia-580xx-utils >/dev/null; then
+            _check_pin "$NVIDIA_580XX_EAC_MODULE" nvidia-580xx-utils extra pin.nvidia-580xx-utils
+            return 0
+        fi
+    fi
+    pin=$(syncdb_pin cachyos "$NVIDIA_580XX_EAC_MODULE" nvidia-580xx-utils || true)
+    inst=$(pkg_version nvidia-580xx-utils)
+    if [ -z "$pin" ]; then
+        add_finding info packages pin.nvidia-580xx-utils.unknown "No nvidia-580xx-utils pin found for $NVIDIA_580XX_EAC_MODULE"
+        return 0
+    fi
+    if [ -z "$inst" ]; then
+        add_finding ok packages pin.nvidia-580xx-utils.ok "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin; setup installs it from [cachyos]"
+        return 0
+    fi
+    if pin_matches "$pin" "$inst"; then
+        add_finding ok packages pin.nvidia-580xx-utils.ok "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin, installed $inst"
+    else
+        add_finding blocker packages pin.nvidia-580xx-utils.mismatch "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin, but $inst is installed" \
+            "pacman cannot install both. Wait until the versions match (the AUR and CachyOS rebuild at different times). Never force."
+    fi
 }
 
 _check_pin() {
@@ -126,6 +173,7 @@ detect_packages() {
     done
     _check_zfs_module
     _check_r8125_module
+    _check_nvidia_580xx_module
     if syncdb_has_repo cachyos; then
         if syncdb_has_repo core; then
             _check_pin systemd-boot-cachyos-signed systemd core pin.systemd

@@ -21,8 +21,9 @@
 # Exit codes: 0 done (this run), 1 error, 2 usage, 4 declined,
 # 5 verification failed, 6 waiting for you (firmware visit or reboot),
 # 20 unsupported machine, 21 waiting for CachyOS (version pins do not match,
-# or a module the machine needs, linux-cachyos-eac-zfs or -r8125, is missing
-# from [cachyos] or does not fit; nothing was installed).
+# or a module the machine needs, linux-cachyos-eac-zfs, -r8125 or
+# -nvidia-580xx, is missing from [cachyos] or does not fit; nothing was
+# installed).
 
 # shellcheck source=check.sh
 . "$EAC_ARCH_LIB/check.sh"
@@ -59,7 +60,8 @@ Each run asks once, then runs. Journal and backups: /var/lib/eac-arch.
 Exit codes: 0 done, 4 declined, 5 verification failed, 6 waiting for you
 (firmware visit or reboot), 20 unsupported, 21 waiting for CachyOS to rebuild
 against the current Arch packages, or to provide a module this machine needs
-(linux-cachyos-eac-zfs, linux-cachyos-eac-r8125); nothing is installed.
+(linux-cachyos-eac-zfs, linux-cachyos-eac-r8125,
+linux-cachyos-eac-nvidia-580xx); nothing is installed.
 EOF
 }
 

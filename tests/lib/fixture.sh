@@ -244,9 +244,8 @@ fx_eac_zfs_repo() {
 
 # --- r8125 ---------------------------------------------------------------
 
-fx_r8125_desktop() {
-    # fx_r8125_desktop: the ZFS desktop without ZFS (root on ext4) and with a
-    # Realtek RTL8125 on the PCI bus. The r8125 scenarios add their signals.
+fx_ext4_desktop() {
+    # fx_ext4_desktop: the ZFS desktop without ZFS (root on ext4).
     fx_zfs_desktop ext4 /dev/nvme0n1p3
     fx_file /proc/cmdline "root=UUID=$FX_ZERO_UUID rw"
     fx_file /etc/mkinitcpio.conf 'HOOKS=(base udev autodetect microcode modconf keyboard keymap block filesystems)'
@@ -255,10 +254,41 @@ NAME="/dev/nvme0n1" TYPE="disk" FSTYPE="" MOUNTPOINTS=""
 NAME="/dev/nvme0n1p1" TYPE="part" FSTYPE="vfat" MOUNTPOINTS="/boot"
 NAME="/dev/nvme0n1p3" TYPE="part" FSTYPE="ext4" MOUNTPOINTS="/"
 OUT
+}
+
+fx_r8125_desktop() {
+    # fx_r8125_desktop: the ext4 desktop with a Realtek RTL8125 on the PCI
+    # bus. The r8125 scenarios add their signals.
+    fx_ext4_desktop
     fx_pci 0000:05:00.0 0x020000 0x10ec 0x8125
 }
 
 fx_eac_r8125_repo() {
     # [cachyos] provides the EAC r8125 module.
     fx_syncdb cachyos linux-cachyos-eac-r8125 7.3.7-3 "linux-cachyos-eac=7.3.7-3"
+}
+
+# --- NVIDIA 580xx (Maxwell to Volta) -------------------------------------
+
+fx_nvidia_580xx_desktop() {
+    # fx_nvidia_580xx_desktop: the ext4 desktop with a Pascal GPU (GTX 1080,
+    # 10de:1b80) instead of the AMD one, driven by nvidia-580xx-dkms and
+    # nvidia-580xx-utils from the AUR (not in the Arch repositories).
+    fx_ext4_desktop
+    rm -rf "$FX_ROOT/sys/bus/pci/devices/0000:03:00.0"
+    fx_pci 0000:01:00.0 0x030000 0x10de 0x1b80
+    printf 'nvidia-580xx-dkms\nnvidia-580xx-utils\n' | fx_cmd 0 pacman -Qqm
+}
+
+fx_nvidia_580xx_pacman_q() {
+    # fx_nvidia_580xx_pacman_q <installed nvidia-580xx-utils version> [package version]...
+    local utils=$1
+    shift
+    fx_zfs_pacman_q dkms 3.4.5-1 nvidia-580xx-dkms "$utils" nvidia-580xx-utils "$utils" "$@"
+}
+
+fx_eac_nvidia_580xx_repo() {
+    # fx_eac_nvidia_580xx_repo <nvidia-580xx-utils pin>: [cachyos] provides
+    # the EAC 580xx module.
+    fx_syncdb cachyos linux-cachyos-eac-nvidia-580xx 7.3.7-3 "linux-cachyos-eac=7.3.7-3" "nvidia-580xx-utils=$1" libglvnd
 }

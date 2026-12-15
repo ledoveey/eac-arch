@@ -17,6 +17,11 @@ detect_state() {
             missing="$missing linux-cachyos-eac-nvidia-open"
         fi
     fi
+    if [ "${GPU_EAC_MODULE:-}" = "$NVIDIA_580XX_EAC_MODULE" ]; then
+        if ! pkg_installed "$NVIDIA_580XX_EAC_MODULE"; then
+            missing="$missing $NVIDIA_580XX_EAC_MODULE"
+        fi
+    fi
 
     if [ "${ZFS_IN_USE:-0}" -eq 1 ]; then
         if ! pkg_installed "$ZFS_EAC_MODULE"; then

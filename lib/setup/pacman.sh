@@ -19,7 +19,7 @@ EAC_MIRRORLIST=/etc/eac-arch/cachyos-mirrorlist
 # CachyOS packaging key (README, "CachyOS code").
 CACHYOS_KEY=882DCFE48E2051D48E2562ABF3B607488DB35A47
 CACHYOS_KEYSERVER=hkps://keyserver.ubuntu.com
-EAC_IGNORE_PKGS="linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx systemd-boot-cachyos-signed cachyos-eac-signing-key"
+EAC_IGNORE_PKGS="linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 systemd-boot-cachyos-signed cachyos-eac-signing-key"
 EAC_MARK_BEGIN="# eac-arch: begin (EAC packages come from [cachyos] via eac-arch update)"
 EAC_MARK_END="# eac-arch: end"
 SETUP_PACKAGES=()
@@ -51,6 +51,27 @@ pacman_system_conf() {
     local base
     base=$(pacman_strip_block "$1")
     pacman_add_block "$base" "$EAC_MARK_BEGIN"$'\n'"IgnorePkg = $EAC_IGNORE_PKGS"$'\n'"$EAC_MARK_END"
+}
+
+pacman_refresh_ignore() {
+    # Brings an existing eac-arch IgnorePkg block in /etc/pacman.conf up to
+    # date: older versions listed fewer EAC packages. No block (setup has not
+    # added one, or it was removed by hand) or a current one: nothing changes.
+    local conf new
+    if ! conf=$(sys_cat /etc/pacman.conf); then
+        return 0
+    fi
+    if ! grep -qxF -- "$EAC_MARK_BEGIN" <<< "$conf"; then
+        return 0
+    fi
+    if ! new=$(pacman_system_conf "$conf"); then
+        return 0
+    fi
+    if [ "$new" = "$conf" ]; then
+        return 0
+    fi
+    info "Pacman: updating the eac-arch IgnorePkg block in /etc/pacman.conf"
+    printf '%s\n' "$new" | act_write /etc/pacman.conf 644
 }
 
 pacman_eac_conf() {
@@ -113,7 +134,8 @@ setup_pacman_key() {
 # --- Version pins ------------------------------------------------------------
 #
 # The EAC packages pin exact versions: systemd-boot-cachyos-signed one
-# systemd, linux-cachyos-eac-nvidia-open one nvidia-utils. They are checked
+# systemd, linux-cachyos-eac-nvidia-open one nvidia-utils,
+# linux-cachyos-eac-nvidia-580xx one nvidia-580xx-utils. They are checked
 # BEFORE anything is installed, against databases that pacman syncs into a
 # private path ($PINS_CHECKDB, with the real local database linked in, like
 # checkupdates does):
@@ -129,6 +151,7 @@ PINS_CONF=$PINS_CHECKDB/pacman.conf
 PINS_PROBLEM=""   # "" | cachyos (Arch is newer) | arch (Arch is older) | error
 PINS_ZFS=""       # "" | missing (no EAC ZFS module) | utils (zfs-utils pin)
 PINS_R8125=""     # "" | missing (no EAC r8125 module)
+PINS_NVIDIA_580XX=""  # "" | missing (no EAC 580xx module) | utils (installed utils pin)
 
 _pins_pacman() {
     cmd_output pacman --config "$PINS_CONF" --dbpath "$PINS_CHECKDB" "$@"
@@ -196,6 +219,7 @@ pins_check() {
     PINS_PROBLEM=""
     PINS_ZFS=""
     PINS_R8125=""
+    PINS_NVIDIA_580XX=""
     conf=$(sys_cat /etc/pacman.conf)
     foreign=$(cmd_output pacman -Qqm 2>/dev/null | tr '\n' ' ' || true)
     dir=$(sysfile "$PINS_CHECKDB")
@@ -215,13 +239,16 @@ pins_check() {
     if [ "${GPU_EAC_MODULE:-}" = linux-cachyos-eac-nvidia-open ] || pkg_installed linux-cachyos-eac-nvidia-open; then
         pins_check_one cachyos/linux-cachyos-eac-nvidia-open nvidia-utils extra
     fi
+    if [ "${GPU_EAC_MODULE:-}" = "$NVIDIA_580XX_EAC_MODULE" ] || pkg_installed "$NVIDIA_580XX_EAC_MODULE"; then
+        pins_check_nvidia_580xx
+    fi
     if [ "${ZFS_IN_USE:-0}" -eq 1 ] || pkg_installed "$ZFS_EAC_MODULE"; then
         pins_check_zfs
     fi
     if [ "${R8125_IN_USE:-0}" -eq 1 ] || pkg_installed "$R8125_EAC_MODULE"; then
         pins_check_r8125
     fi
-    if [ -n "$PINS_ZFS" ] || [ -n "$PINS_R8125" ]; then
+    if [ -n "$PINS_ZFS" ] || [ -n "$PINS_R8125" ] || [ -n "$PINS_NVIDIA_580XX" ]; then
         return 1
     fi
     [ -z "$PINS_PROBLEM" ]
@@ -267,9 +294,45 @@ pins_check_r8125() {
     ok "r8125: $R8125_EAC_MODULE $ver found in [cachyos]"
 }
 
+pins_check_nvidia_580xx() {
+    # The signed EAC 580xx module must resolve, and its nvidia-580xx-utils
+    # pin must fit. nvidia-580xx-utils is not in the Arch repositories: when
+    # [extra] has it, it is compared like nvidia-utils for nvidia-open;
+    # otherwise an installed copy (AUR, which the eac-arch config never
+    # replaces) must match the pin. Not installed: the [cachyos] build comes
+    # with the module in the same transaction.
+    local ver pin inst
+    PINS_NVIDIA_580XX=""
+    if ! ver=$(pins_field "cachyos/$NVIDIA_580XX_EAC_MODULE" Version); then
+        err "This NVIDIA GPU needs $NVIDIA_580XX_EAC_MODULE, but [cachyos] has no such package"
+        PINS_NVIDIA_580XX=missing
+        return 0
+    fi
+    ok "NVIDIA 580xx: $NVIDIA_580XX_EAC_MODULE $ver found in [cachyos]"
+    if pins_field extra/nvidia-580xx-utils Version >/dev/null; then
+        pins_check_one "cachyos/$NVIDIA_580XX_EAC_MODULE" nvidia-580xx-utils extra
+        return 0
+    fi
+    pin=$(pins_dep "cachyos/$NVIDIA_580XX_EAC_MODULE" nvidia-580xx-utils || true)
+    inst=$(pkg_version nvidia-580xx-utils)
+    if [ -z "$pin" ]; then
+        warn "No nvidia-580xx-utils pin found for $NVIDIA_580XX_EAC_MODULE"
+        return 0
+    fi
+    if [ -z "$inst" ]; then
+        return 0
+    fi
+    if pin_matches "$pin" "$inst"; then
+        ok "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin, installed $inst"
+        return 0
+    fi
+    err "$NVIDIA_580XX_EAC_MODULE needs nvidia-580xx-utils=$pin, but $inst is installed"
+    PINS_NVIDIA_580XX=utils
+}
+
 pins_explain() {
-    # What to do about PINS_PROBLEM, PINS_ZFS and PINS_R8125; nothing was
-    # installed.
+    # What to do about PINS_PROBLEM, PINS_ZFS, PINS_R8125 and
+    # PINS_NVIDIA_580XX; nothing was installed.
     case "$PINS_ZFS" in
         missing)
             msg "The EAC kernel needs the signed ZFS module $ZFS_EAC_MODULE to import your pools"
@@ -285,8 +348,17 @@ pins_explain() {
             msg "only the signed $R8125_EAC_MODULE. Without it the EAC boot may have no wired"
             msg "network, so setup stops here." ;;
     esac
+    case "$PINS_NVIDIA_580XX" in
+        missing)
+            msg "Your NVIDIA GPU (Maxwell to Volta) needs the signed 580xx module $NVIDIA_580XX_EAC_MODULE;"
+            msg "the EAC kernel loads no other NVIDIA driver. Wait until [cachyos] provides it"
+            msg "and run this again." ;;
+        utils)
+            msg "Your nvidia-580xx-utils (AUR) and $NVIDIA_580XX_EAC_MODULE are at different versions."
+            msg "Wait until both are built for the same 580xx release and run this again." ;;
+    esac
     if [ -z "$PINS_PROBLEM" ]; then
-        if [ -n "$PINS_ZFS" ] || [ -n "$PINS_R8125" ]; then
+        if [ -n "$PINS_ZFS" ] || [ -n "$PINS_R8125" ] || [ -n "$PINS_NVIDIA_580XX" ]; then
             msg "Never force it (-dd, --overwrite). /var/lib/pacman/sync was not touched."
             return 0
         fi

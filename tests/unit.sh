@@ -173,6 +173,9 @@ t "eac pacman.conf: AUR packages ignored, EAC packages not" grep -qx 'IgnorePkg 
 f "eac pacman.conf: no EAC IgnorePkg block" grep -q 'eac-arch: begin' <<< "$eac"
 eq "eac pacman.conf: [cachyos] is the last repository" "[cachyos]" "$(grep '^\[' <<< "$eac" | tail -n1)"
 f "pacman.conf without [options]" pacman_system_conf $'[core]\nInclude = x'
+t "system pacman.conf: every EAC module is in IgnorePkg" grep -qx 'IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 systemd-boot-cachyos-signed cachyos-eac-signing-key' <<< "$once"
+old_block=$'#\n[options]\n# eac-arch: begin (EAC packages come from [cachyos] via eac-arch update)\nIgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx systemd-boot-cachyos-signed cachyos-eac-signing-key\n# eac-arch: end\nArchitecture = auto\nIgnorePkg = foo\n\n[core]\nInclude = /etc/pacman.d/mirrorlist'
+eq "system pacman.conf: an old block is replaced by the current one" "$once" "$(pacman_system_conf "$old_block")"
 
 # actions: dry-run writes nothing, a real write is journaled with a backup.
 # set -e does not apply inside a function called from `if`, so every check
@@ -427,6 +430,15 @@ r8125_plan() {
 eq "plan: r8125 in use" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-r8125" "$(r8125_plan 1 0)"
 eq "plan: r8125 and ZFS" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-zfs linux-cachyos-eac-r8125" "$(r8125_plan 1 1)"
 eq "plan: no r8125" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools" "$(r8125_plan 0 0)"
+
+# setup: the EAC module for the GPU generation is planned
+gpu_plan() {
+    # gpu_plan <GPU_EAC_MODULE> <GPU_NVIDIA_GEN>: SETUP_PACKAGES
+    R8125_IN_USE=0 ZFS_IN_USE=0 GPU_EAC_MODULE=$1 GPU_NVIDIA_GEN=$2
+    setup_package_list
+    printf '%s' "${SETUP_PACKAGES[*]}"
+}
+eq "plan: Maxwell to Volta" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx" "$(gpu_plan "$NVIDIA_580XX_EAC_MODULE" maxwell-volta)"
 
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then

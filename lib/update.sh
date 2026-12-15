@@ -12,7 +12,8 @@
 #
 # Exit codes: 0 updated, 1 error, 2 usage, 5 verification failed after the
 # update, 21 waiting for CachyOS (pins do not match, or a needed EAC module
-# such as linux-cachyos-eac-zfs or -r8125 is missing; nothing changed).
+# such as linux-cachyos-eac-zfs, -r8125 or -nvidia-580xx is missing; nothing
+# changed).
 
 # shellcheck source=setup.sh
 . "$EAC_ARCH_LIB/setup.sh"
@@ -28,7 +29,8 @@ and changes nothing. Needs root.
 
 Exit codes: 0 updated, 5 verification failed after the update,
 21 waiting for CachyOS (pins do not match, or a needed EAC module such as
-linux-cachyos-eac-zfs or linux-cachyos-eac-r8125 is missing; nothing changed).
+linux-cachyos-eac-zfs, linux-cachyos-eac-r8125 or
+linux-cachyos-eac-nvidia-580xx is missing; nothing changed).
 EOF
 }
 
@@ -85,6 +87,8 @@ cmd_update() {
     conf=$(sys_cat /etc/pacman.conf)
     foreign=$(cmd_output pacman -Qqm 2>/dev/null | tr '\n' ' ' || true)
     pacman_eac_conf "$conf" "$foreign" | act_write "$EAC_PACMAN_CONF" 644
+    # The IgnorePkg block from an older eac-arch may list fewer EAC packages.
+    pacman_refresh_ignore
 
     if ! pins_check; then
         err "The EAC packages do not fit the Arch packages; nothing was updated."
