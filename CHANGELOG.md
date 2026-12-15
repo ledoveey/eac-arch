@@ -97,6 +97,20 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   counterparts in the same transaction. Rollback leaves the new driver packages alone.
 - The `nvidia-open-dkms` change listed every installed kernel as getting a precompiled
   module; only `linux` and `linux-lts` do.
+- The consent for kernels that lose their NVIDIA driver also covers kernels that are not
+  Arch kernel packages (for example `linux-xanmod` or `linux-cachyos` from the AUR): they
+  are found through their module trees (`/usr/lib/modules/*/pkgbase`).
+- ZFSBootMenu images built on systemd-stub were reported as a unified kernel image
+  (StubInfo stays set after ZFSBootMenu boots the real kernel); they are refused as
+  ZFSBootMenu now.
+- An eac-arch `IgnorePkg` block without its end marker (edited by hand) made setup and
+  update drop every line after it from the generated pacman configs, the repositories
+  included. Both now stop and change nothing (setup: exit code `20`, update: `1`).
+- update rewrote the `IgnorePkg` block in `/etc/pacman.conf` even when it then stopped for
+  the version pins (exit code `21`, "nothing changed"); it now does so only after the
+  pins fit.
+- After setup replaced a 580xx DKMS package, `check` warned that the EAC boot would use
+  nouveau; it now notes that only the EAC boot has the NVIDIA driver.
 
 ### Added
 
