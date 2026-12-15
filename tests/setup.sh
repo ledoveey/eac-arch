@@ -1528,6 +1528,21 @@ check_true "ignore update again: nothing to say" test -z "$(grep 'IgnorePkg bloc
 check_eq "ignore update: written once" 1 "$(pacman_conf_writes "$d")"
 show_log_on_fail "$before" "$d"
 
+# update that stops for the pins (exit code 21) leaves the old block alone.
+old_ignore_pins_behind() {
+    pins_behind
+    old_ignore_block
+}
+d="$tmp/ignore-update-wait"
+before=$fail
+build "$d" laptop-sdboot-hybrid old_ignore_pins_behind
+cp "$d/root/etc/pacman.conf" "$tmp/ignore-update-wait.orig"
+rc=$(run_cmd "$d" update)
+check_eq "ignore update wait: rc" 21 "$rc"
+check_true "ignore update wait: pacman.conf unchanged" cmp -s "$tmp/ignore-update-wait.orig" "$d/root/etc/pacman.conf"
+check_eq "ignore update wait: not written" 0 "$(pacman_conf_writes "$d")"
+show_log_on_fail "$before" "$d"
+
 # update never adds a block that is not there.
 d="$tmp/ignore-none"
 before=$fail

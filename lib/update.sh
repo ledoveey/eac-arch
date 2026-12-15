@@ -128,14 +128,15 @@ cmd_update() {
     fi
     act_begin update
     printf '%s\n' "$eac_conf" | act_write "$EAC_PACMAN_CONF" 644
-    # The IgnorePkg block from an older eac-arch may list fewer EAC packages.
-    pacman_refresh_ignore
 
     if ! pins_check; then
         err "The EAC packages do not fit the Arch packages; nothing was updated."
         pins_explain
         return 21
     fi
+    # The IgnorePkg block from an older eac-arch may list fewer EAC packages.
+    # Only after the pins fit: a refused update leaves /etc/pacman.conf alone.
+    pacman_refresh_ignore
 
     info "Updating Arch and the EAC packages in one transaction"
     act_run - pacman --config "$EAC_PACMAN_CONF" -Syu "${extra[@]}"
