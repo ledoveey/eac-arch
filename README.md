@@ -168,7 +168,7 @@ Afterwards:
   transaction. The EAC packages pin exact `nvidia-utils` (`nvidia-580xx-utils` for the
   580xx module) and `systemd` versions; if Arch is ahead of CachyOS, it tells you to
   **wait** (exit code `21`) and changes nothing; the same happens when ZFS or r8125 is in
-  use, or the 580xx module is installed, and `[cachyos]` lacks the signed module. The pins
+  use, or the GPU needs the 580xx module, and `[cachyos]` lacks the signed module. The pins
   are checked against databases synced into a private path
   (`/var/lib/eac-arch/checkdb`, like `checkupdates`), so a refused update never leaves
   `/var/lib/pacman/sync` half updated. It never forces. A new signed systemd-boot is
@@ -225,6 +225,12 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
   blocker if `[cachyos]` does not provide it, or if its `nvidia-580xx-utils` pin does not
   match the installed `nvidia-580xx-utils` (from the AUR); setup and update check both
   again against fresh databases and stop before installing anything (exit code `21`).
+  `nvidia-580xx-dkms` conflicts with the EAC 580xx module (`NVIDIA-MODULE`), so setup
+  replaces it in the same transaction (pacman asks; answer y), and update does the same
+  if it was installed again later; `nvidia-580xx-utils` stays. Neither Arch nor
+  `[cachyos]` has a precompiled 580xx module for `linux`, `linux-lts` and the other Arch
+  kernels, so **your normal kernels boot without the NVIDIA driver afterwards** (nouveau);
+  `check` warns about each of them.
 - Only systemd-boot is used for the EAC boot, with the ESP mounted at `/boot`. A separate
   `/boot` partition, XBOOTLDR, shim/MOK, dracut and non-x86_64 systems are refused.
 

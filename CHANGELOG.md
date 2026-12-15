@@ -44,6 +44,15 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Both are listed now. setup and update replace a block written by an older version with
   the current one, write nothing when it is already current and never add a block that is
   not there.
+- On Maxwell to Volta GPUs with `nvidia-580xx-dkms` installed, setup's pacman transaction
+  would fail: `nvidia-580xx-dkms` conflicts with `NVIDIA-MODULE`, which
+  `linux-cachyos-eac-nvidia-580xx` provides. setup now replaces it in the same
+  transaction, as it does with `nvidia-open-dkms` on Turing (pacman asks; answer y), and
+  update does the same when `nvidia-580xx-dkms` was installed again after setup and took
+  the module's place. `nvidia-580xx-utils` stays; its pin is checked as before. `check`
+  reports the replacement as a change instead of an "untested" warning, and warns for
+  each installed Arch kernel that loses its NVIDIA module (no precompiled 580xx module
+  exists for them). The setup plan, also in `--dry-run`, shows the replacement.
 
 ## [0.1.1] - 2026-12-07
 
