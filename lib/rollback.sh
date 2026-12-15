@@ -35,6 +35,8 @@ RB_RECORDS=()      # "<line>\t<record>" of the phase, newest first
 declare -A RB_UNDONE=()
 RB_ESP_OLD=""      # old ESP mount point, if phase 1 moved the ESP
 RB_PHASE=""        # phase being undone
+RB_UNDO_LINE=""    # rb_undo_resolve
+RB_CACHYOS_KEPT="" # recorded [cachyos] packages other packages still need
 RB_REPLACED=""     # packages the phase replaced (journal note "replaced: ...")
 
 rollback_usage() {
@@ -159,31 +161,72 @@ rb_describe() {
             fi ;;
         run)
             if [ "$1" != - ]; then
-                printf 'run: %s   (undoes: %s)\n' "$(rb_undo_cmdline "$1")" "${*:2}"
+                rb_undo_resolve "$1"
+                if [ "$RB_UNDO_LINE" != - ]; then
+                    printf 'run: %s   (undoes: %s)\n' "$RB_UNDO_LINE" "${*:2}"
+                fi
             fi ;;
     esac
 }
 
-rb_undo_cmdline() {
-    # rb_undo_cmdline <recorded undo>: the command line rollback runs for it.
-    # Undoing phase 1's package transaction (pacman -Rns) also removes the
-    # packages recorded as installed from [cachyos] with the EAC packages
-    # (cachyos_record_load), in the same transaction, so none is left behind
-    # without updates. Only those still installed and not listed yet.
-    local line=$1 p
+rb_undo_resolve() {
+    # rb_undo_resolve <recorded undo>: sets RB_UNDO_LINE to the command line
+    # rollback runs for it, or "-" when nothing is left to do.
+    #   pacman -Rns (phase 1's transaction): also removes the packages
+    #     recorded as installed from [cachyos] with the EAC packages, in the
+    #     same transaction, so none is left behind without updates. Only
+    #     those still installed, not local (AUR) builds now, and not needed
+    #     by other installed packages: pacman would refuse the whole
+    #     transaction (RB_CACHYOS_KEPT lists the ones left in place).
+    #   pacman -D --asdeps (setup's kept user space): only the packages
+    #     still installed; pacman refuses missing targets.
+    local line=$1 p r req ok args=""
     case "$RB_PHASE:$line" in
         "phase1:pacman -Rns "*) ;;
-        *) printf '%s' "$line"; return 0 ;;
+        "phase1:pacman -D --asdeps "*)
+            for p in ${line#pacman -D --asdeps }; do
+                if pkg_installed "$p"; then
+                    args="$args $p"
+                fi
+            done
+            if [ -z "$args" ]; then
+                RB_UNDO_LINE=-
+            else
+                RB_UNDO_LINE="pacman -D --asdeps$args"
+            fi
+            return 0 ;;
+        *) RB_UNDO_LINE=$line; return 0 ;;
     esac
+    RB_CACHYOS_KEPT=""
     for p in $CACHYOS_RECORDED; do
         case " $line " in
             *" $p "*) continue ;;
         esac
-        if pkg_installed "$p"; then
+        if ! pkg_installed "$p"; then
+            continue
+        fi
+        if pkg_local_build "$p"; then
+            continue
+        fi
+        ok=1
+        req=$(pkg_qi_field "$p" "Required By" || true)
+        for r in $req; do
+            case "$r" in
+                None) continue ;;
+            esac
+            case " ${line#pacman -Rns } $CACHYOS_RECORDED " in
+                *" $r "*) ;;
+                *) ok=0 ;;
+            esac
+        done
+        if [ "$ok" -eq 1 ]; then
             line="$line $p"
+        else
+            RB_CACHYOS_KEPT="$RB_CACHYOS_KEPT $p"
         fi
     done
-    printf '%s' "$line"
+    RB_CACHYOS_KEPT=${RB_CACHYOS_KEPT# }
+    RB_UNDO_LINE=$line
 }
 
 rb_fields() {
@@ -298,7 +341,11 @@ rb_undo() {
             if [ "$1" = - ]; then
                 return 0
             fi
-            read -r -a undo <<< "$(rb_undo_cmdline "$1")"
+            rb_undo_resolve "$1"
+            if [ "$RB_UNDO_LINE" = - ]; then
+                return 0
+            fi
+            read -r -a undo <<< "$RB_UNDO_LINE"
             act_run - "${undo[@]}" ;;
     esac
 }
@@ -323,6 +370,18 @@ rb_kernels_back() {
         act_copy "/usr/lib/modules/$(basename -- "$d")/vmlinuz" "/boot/vmlinuz-$base" 644
     done
     act_run - mkinitcpio -P
+}
+
+rb_cachyos_kept() {
+    # Recorded [cachyos] packages that the package removal left installed
+    # because other packages need them: they get no updates without
+    # [cachyos] any more.
+    if [ -z "$RB_CACHYOS_KEPT" ]; then
+        return 0
+    fi
+    warn "Left installed because other packages need them: $RB_CACHYOS_KEPT (installed from [cachyos] by setup)."
+    msg "They get no more updates without [cachyos]: replace them (for example with AUR builds) or"
+    msg "remove them together with the packages that need them."
 }
 
 rb_replaced_note() {
@@ -388,6 +447,7 @@ cmd_rollback() {
     RB_PHASE=$phase
     pkgs_load || true
     cachyos_record_load
+    cachyos_record_drop_local
 
     info "eac-arch rollback of $phase"
     if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
@@ -454,6 +514,7 @@ cmd_rollback() {
         act_state phase 1-done
         ok "Phase 2 rolled back. Run rollback again to undo phase 1 (Secure Boot off first)."
     else
+        rb_cachyos_kept
         act_remove "$EAC_CACHYOS_RECORD"
         act_remove "$EAC_ARCH_STATE_DIR/state"
         ok "Phase 1 rolled back: the system is back to its state before setup (except the upgrade)."

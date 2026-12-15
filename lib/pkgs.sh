@@ -63,6 +63,17 @@ pkg_qi_field() {
     sed -n "s/^$2[[:space:]]*:[[:space:]]*//p" <<< "$out" | head -n1
 }
 
+pkg_local_build() {
+    # pkg_local_build <pkg>: the installed package is a local makepkg build
+    # (AUR): "Validated By : None". Unknown (no pacman -Qi): no.
+    local validated
+    validated=$(pkg_qi_field "$1" "Validated By" || true)
+    case " $validated " in
+        *" None "*) return 0 ;;
+    esac
+    return 1
+}
+
 pkg_repo_signed_by() {
     # pkg_repo_signed_by <pkg> <packager>: the installed package was
     # installed from a repository with a verified signature ("Validated By"
@@ -113,6 +124,24 @@ cachyos_record_load() {
         CACHYOS_RECORDED="$CACHYOS_RECORDED $p"
     done <<< "$text"
     CACHYOS_RECORDED=${CACHYOS_RECORDED# }
+}
+
+cachyos_record_drop_local() {
+    # Recorded packages that are local builds now (reinstalled from the AUR
+    # since) no longer count as from [cachyos]: dropped from
+    # CACHYOS_RECORDED (not from the file), so they are ignored by the
+    # eac-arch config again and never replaced or removed.
+    local p keep=""
+    for p in $CACHYOS_RECORDED; do
+        if pkg_installed "$p"; then
+            if pkg_local_build "$p"; then
+                warn "$p is recorded as installed from [cachyos], but the installed build is a local (AUR) build; it is treated as an AUR package"
+                continue
+            fi
+        fi
+        keep="$keep $p"
+    done
+    CACHYOS_RECORDED=${keep# }
 }
 
 cachyos_recorded() {

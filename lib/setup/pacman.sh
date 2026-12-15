@@ -200,6 +200,18 @@ cachyos_record_transaction() {
     if [ -n "$new" ]; then
         info "Installed from [cachyos] with the EAC packages: $new (recorded in $EAC_CACHYOS_RECORD; eac-arch update upgrades them from [cachyos], rollback removes them)"
     fi
+    if [ "$CACHYOS_RECORD_PRESENT" -eq 0 ]; then
+        # Set up by an older eac-arch, with packages the user has to confirm
+        # first (cachyos_infer_legacy): no record yet, or the next update
+        # would no longer infer and explain. The command to record them
+        # includes the new ones.
+        if [ -n "${CACHYOS_UNSURE:-}" ]; then
+            CACHYOS_INFERRED="${CACHYOS_INFERRED:+$CACHYOS_INFERRED }$new"
+            CACHYOS_INFERRED=${CACHYOS_INFERRED% }
+            cachyos_unsure_explain
+            return 0
+        fi
+    fi
     if [ -z "$new" ]; then
         if [ "$CACHYOS_RECORD_PRESENT" -eq 1 ]; then
             return 0
@@ -211,27 +223,67 @@ cachyos_record_transaction() {
     pacman_refresh_ignore
 }
 
+cachyos_dep_closure() {
+    # Packages of [cachyos] that the installed EAC packages can pull in:
+    # their dependencies in [cachyos], recursively (private databases), one
+    # per line. Only these can have come from [cachyos] through setup.
+    local -a queue=()
+    local -A seen=()
+    local p deps dep
+    for p in $EAC_PACKAGES; do
+        if pkg_installed "$p"; then
+            queue+=("$p")
+            seen[$p]=1
+        fi
+    done
+    while [ "${#queue[@]}" -gt 0 ]; do
+        p=${queue[0]}
+        queue=("${queue[@]:1}")
+        deps=$(pins_field "cachyos/$p" "Depends On" || true)
+        for dep in $deps; do
+            dep=${dep%%[<>=]*}
+            case "$dep" in
+                ""|None|*[!a-zA-Z0-9@._+-]*) continue ;;
+            esac
+            if [ -n "${seen[$dep]:-}" ]; then
+                continue
+            fi
+            seen[$dep]=1
+            if pins_field "cachyos/$dep" Version >/dev/null; then
+                queue+=("$dep")
+                printf '%s\n' "$dep"
+            fi
+        done
+    done
+}
+
 cachyos_infer_legacy() {
     # A machine set up by an eac-arch without the record: infer which
     # foreign packages came from [cachyos], conservatively. Needs the private
-    # databases (pins_sync). A package counts only when [cachyos] has it,
-    # it was installed from a repository with a verified signature, it was
+    # databases (pins_sync). A package counts only when the installed EAC
+    # packages depend on it in [cachyos] (cachyos_dep_closure: something the
+    # user installed from [cachyos] by hand is never adopted), it was
+    # installed from a repository with a verified signature, it was
     # built by the same packager as the [cachyos] build, and its version is
     # the [cachyos] version. A local (AUR) build never counts. Sets
     # CACHYOS_INFERRED (recorded by the caller once the update may go on)
     # and CACHYOS_UNSURE (signed [cachyos] builds of another version: the
     # user has to confirm them, see cachyos_unsure_explain).
-    local foreign p ver packager
+    local foreign p ver packager closure
     CACHYOS_INFERRED=""
     CACHYOS_UNSURE=""
     if [ "$CACHYOS_RECORD_PRESENT" -eq 1 ]; then
         return 0
     fi
     foreign=$(cmd_output pacman -Qqm 2>/dev/null || true)
+    closure=$(cachyos_dep_closure)
     for p in $foreign; do
         case " $EAC_PACKAGES " in
             *" $p "*) continue ;;
         esac
+        if ! grep -qxF -- "$p" <<< "$closure"; then
+            continue
+        fi
         if ! ver=$(pins_field "cachyos/$p" Version); then
             continue
         fi
@@ -267,9 +319,9 @@ cachyos_unsure_explain() {
     for p in $CACHYOS_UNSURE; do
         msg "  $p $(pkg_version "$p")"
     done
-    msg "If setup installed them (you did not build them from the AUR), record them and run"
-    msg "the update again:"
-    msg "  printf '%s\n' $CACHYOS_UNSURE | sudo tee -a $EAC_CACHYOS_RECORD >/dev/null"
+    msg "If setup installed them (you did not build them from the AUR), record them, together"
+    msg "with the ones eac-arch recognized itself, and run the update again:"
+    msg "  printf '%s\n' ${CACHYOS_INFERRED:+$CACHYOS_INFERRED }$CACHYOS_UNSURE | sudo tee -a $EAC_CACHYOS_RECORD >/dev/null"
     msg "  sudo chmod 600 $EAC_CACHYOS_RECORD"
 }
 
@@ -535,8 +587,14 @@ pins_explain() {
             msg "the EAC kernel loads no other NVIDIA driver. Wait until [cachyos] provides it"
             msg "and run this again." ;;
         utils)
-            msg "Your nvidia-580xx-utils (AUR) and $NVIDIA_580XX_EAC_MODULE are at different versions."
-            msg "Wait until both are built for the same 580xx release and run this again." ;;
+            case " ${CACHYOS_UNSURE:-} " in
+                *" nvidia-580xx-utils "*)
+                    msg "Your nvidia-580xx-utils and $NVIDIA_580XX_EAC_MODULE are at different versions;"
+                    msg "see below: it looks like the [cachyos] build, which update upgrades once recorded." ;;
+                *)
+                    msg "Your nvidia-580xx-utils (AUR) and $NVIDIA_580XX_EAC_MODULE are at different versions."
+                    msg "Wait until both are built for the same 580xx release and run this again." ;;
+            esac ;;
         cachyos)
             msg "[cachyos] has not rebuilt nvidia-580xx-utils for $NVIDIA_580XX_EAC_MODULE yet."
             msg "Wait (usually a few days) and run this again." ;;
@@ -690,7 +748,7 @@ setup_keep_userspace() {
 }
 
 setup_packages() {
-    local p new="" undo=- keep
+    local p new="" undo=- keep rc=0
     local -a ignore=() keep_a=()
     setup_package_list
     # Undo removes only packages this step added; replaced NVIDIA packages
@@ -723,7 +781,14 @@ setup_packages() {
         act_run "pacman -D --asdeps $keep" pacman -D --asexplicit "${keep_a[@]}"
     fi
     act_run "$undo" \
-        pacman --config "$EAC_PACMAN_CONF" -Syu --needed "${ignore[@]}" "${SETUP_PACKAGES[@]}"
+        pacman --config "$EAC_PACMAN_CONF" -Syu --needed "${ignore[@]}" "${SETUP_PACKAGES[@]}" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        # Declined or failed: pacman changed nothing, so neither do we.
+        if [ -n "$keep" ]; then
+            act_run - pacman -D --asdeps "${keep_a[@]}"
+        fi
+        return "$rc"
+    fi
     if [ "${#SETUP_REPLACED[@]}" -gt 0 ]; then
         act_note "replaced: ${SETUP_REPLACED[*]}"
     fi

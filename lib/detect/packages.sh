@@ -137,6 +137,9 @@ _nvidia_580xx_utils_from_cachyos() {
     # setup (readable as root), or installed with a verified signature and
     # built by the [cachyos] packager. A local (AUR) build never counts.
     cachyos_record_load
+    if pkg_local_build nvidia-580xx-utils; then
+        return 1
+    fi
     if cachyos_recorded nvidia-580xx-utils; then
         return 0
     fi

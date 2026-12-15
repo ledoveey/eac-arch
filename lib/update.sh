@@ -149,6 +149,7 @@ cmd_update() {
     # The config follows /etc/pacman.conf and the current AUR packages;
     # packages installed from [cachyos] are upgraded, not ignored.
     cachyos_record_load
+    cachyos_record_drop_local
     conf=$(sys_cat /etc/pacman.conf)
     foreign=$(cmd_output pacman -Qqm 2>/dev/null | tr '\n' ' ' || true)
     if ! eac_conf=$(pacman_eac_conf "$conf" "$foreign"); then

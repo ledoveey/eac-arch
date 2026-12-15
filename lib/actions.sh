@@ -23,7 +23,8 @@
 #   note     <text>                 informational
 #
 # Commands: act_run executes them, unless EAC_ARCH_CMD_LOG is set; then the
-# command line is appended to that file instead (tests). With a sysroot set
+# command line is appended to that file instead (tests; EAC_ARCH_CMD_FAIL, a
+# glob, makes matching logged commands fail). With a sysroot set
 # and no command log, act_run refuses, so a test can never run pacman or
 # bootctl against the real system by accident.
 
@@ -248,6 +249,14 @@ act_run() {
     fi
     if [ -n "$EAC_ARCH_CMD_LOG" ]; then
         printf '%s\n' "$(_act_cmdline "$@")" >> "$EAC_ARCH_CMD_LOG"
+        # Tests: a logged command whose line matches the glob in
+        # EAC_ARCH_CMD_FAIL fails (rc 1), as when the user declines.
+        if [ -n "${EAC_ARCH_CMD_FAIL:-}" ]; then
+            # shellcheck disable=SC2053
+            if [[ "$(_act_cmdline "$@")" == $EAC_ARCH_CMD_FAIL ]]; then
+                rc=1
+            fi
+        fi
     elif [ -n "$EAC_ARCH_SYSROOT" ]; then
         die "internal: refusing to run '$1' with a sysroot set and no command log"
     else
