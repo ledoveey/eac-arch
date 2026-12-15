@@ -56,8 +56,9 @@ sudo bin/eac-arch setup         # asks once, then runs; run it again after each 
    `/etc/eac-arch/pacman.conf`, the CachyOS key, a version-pin check against a private
    copy of the package databases (exit code `21` if the EAC packages and the Arch packages
    do not fit yet, saying whether Arch or CachyOS is behind, or if a module this machine
-   needs, `linux-cachyos-eac-zfs` or `linux-cachyos-eac-r8125`, is missing from
-   `[cachyos]`; `/var/lib/pacman/sync` stays untouched until the pins fit), the ESP moved
+   needs, `linux-cachyos-eac-zfs`, `linux-cachyos-eac-r8125` or
+   `linux-cachyos-eac-nvidia-580xx`, is missing from `[cachyos]` or does not fit;
+   `/var/lib/pacman/sync` stays untouched until the pins fit), the ESP moved
    to `/boot` if needed, the EAC packages in one full-upgrade transaction, the
    CachyOS-signed systemd-boot, the `CachyOS (EAC)` entry (`loader/entries/cachyos-eac.conf`,
    same options as the CachyOS wiki), entries for your normal kernels, a static
@@ -164,13 +165,15 @@ In priority order:
 Afterwards:
 
 - `sudo eac-arch update` updates Arch **and** the EAC packages in a single pacman
-  transaction. The EAC packages pin exact `nvidia-utils` and `systemd` versions; if Arch is
-  ahead of CachyOS, it tells you to **wait** (exit code `21`) and changes nothing; the same
-  happens when ZFS or r8125 is in use and `[cachyos]` lacks the signed module. The pins
+  transaction. The EAC packages pin exact `nvidia-utils` (`nvidia-580xx-utils` for the
+  580xx module) and `systemd` versions; if Arch is ahead of CachyOS, it tells you to
+  **wait** (exit code `21`) and changes nothing; the same happens when ZFS or r8125 is in
+  use, or the 580xx module is installed, and `[cachyos]` lacks the signed module. The pins
   are checked against databases synced into a private path
   (`/var/lib/eac-arch/checkdb`, like `checkupdates`), so a refused update never leaves
   `/var/lib/pacman/sync` half updated. It never forces. A new signed systemd-boot is
-  copied to the ESP afterwards.
+  copied to the ESP afterwards. An `IgnorePkg` block written by an older eac-arch is
+  brought up to date.
 - `eac-arch status` (no root needed) shows the setup phase, the next step and the Secure
   Boot state; `--porcelain` for scripts.
 - `eac-arch rollback` undoes the migration phase by phase (implemented, see [Rollback](#rollback)).
@@ -182,9 +185,11 @@ one boot, when you want to play.
 
 - Adds the CachyOS packaging key to the pacman keyring (locally signed) and `[cachyos]`
   **only to a separate pacman config**, `/etc/eac-arch/pacman.conf`, used by setup and
-  `eac-arch update`. `/etc/pacman.conf` gets an `IgnorePkg` block for the EAC packages (they
-  also exist, unsigned, in the AUR) and nothing else, so plain `pacman -Syu` and AUR helpers
-  keep working as before and leave the EAC packages alone.
+  `eac-arch update`. `/etc/pacman.conf` gets an `IgnorePkg` block for the EAC packages
+  (`linux-cachyos-eac`, its NVIDIA, ZFS and r8125 modules, `systemd-boot-cachyos-signed`,
+  `cachyos-eac-signing-key`; they also exist, unsigned, in the AUR) and nothing else, so
+  plain `pacman -Syu` and AUR helpers keep working as before and leave the EAC packages
+  alone.
 - Installs `linux-cachyos-eac`, `systemd-boot-cachyos-signed`, `cachyos-eac-signing-key`,
   and the matching EAC NVIDIA module if you have an NVIDIA GPU, plus `sbctl`,
   `sbsigntools` and `tpm2-tools` from Arch.
@@ -215,7 +220,11 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
   stop before installing anything if `[cachyos]` does not provide it: without it the EAC
   boot may have no wired network. An RTL8125 driven by the in-kernel `r8169` needs nothing.
 - **NVIDIA**: `nvidia-open-dkms` has to be replaced by a precompiled module
-  (`nvidia-open` / `nvidia-open-lts`). Pre-Turing cards need the 580xx branch.
+  (`nvidia-open` / `nvidia-open-lts`). Pre-Turing cards (Maxwell to Volta) need
+  `linux-cachyos-eac-nvidia-580xx`, which is untested on real hardware. `check` reports a
+  blocker if `[cachyos]` does not provide it, or if its `nvidia-580xx-utils` pin does not
+  match the installed `nvidia-580xx-utils` (from the AUR); setup and update check both
+  again against fresh databases and stop before installing anything (exit code `21`).
 - Only systemd-boot is used for the EAC boot, with the ESP mounted at `/boot`. A separate
   `/boot` partition, XBOOTLDR, shim/MOK, dracut and non-x86_64 systems are refused.
 

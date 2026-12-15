@@ -32,6 +32,18 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   before installing anything (exit code 21) when `[cachyos]` lacks it. `check` reports the
   same as a blocker. The setup plan shows an r8125 notice with the signals that fired, the
   module package and a warning that networking may be lost without it.
+- setup installed `linux-cachyos-eac-nvidia-580xx` for Maxwell to Volta GPUs, but nothing
+  verified it. `check` now reports a blocker when `[cachyos]` lacks it, and checks its
+  `nvidia-580xx-utils` pin: against `[extra]` if Arch provides that package (a mismatch is
+  a warning, as for `nvidia-utils`), otherwise against the installed `nvidia-580xx-utils`
+  from the AUR (a mismatch is a blocker). check also lists the module as missing when the
+  EAC packages are only partly installed. setup and update re-check both against fresh
+  databases and stop before installing anything (exit code 21).
+- The `IgnorePkg` block in `/etc/pacman.conf` did not list `linux-cachyos-eac-zfs` and
+  `linux-cachyos-eac-r8125`, so an AUR helper could replace them with unsigned AUR builds.
+  Both are listed now. setup and update replace a block written by an older version with
+  the current one, write nothing when it is already current and never add a block that is
+  not there.
 
 ## [0.1.1] - 2026-12-07
 
