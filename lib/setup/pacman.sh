@@ -27,10 +27,13 @@ SETUP_REPLACED=()
 
 pacman_strip_block() {
     # pacman_strip_block <conf text>: the text without the eac-arch block.
+    # Fails when a begin marker has no end marker: stripping would drop
+    # every line after it (the repositories included).
     awk -v b="$EAC_MARK_BEGIN" -v e="$EAC_MARK_END" '
         $0 == b { skip = 1; next }
         skip && $0 == e { skip = 0; next }
         !skip { print }
+        END { if (skip) exit 1 }
     ' <<< "$1"
 }
 
@@ -49,7 +52,7 @@ pacman_add_block() {
 pacman_system_conf() {
     # pacman_system_conf <conf text>: /etc/pacman.conf with the EAC IgnorePkg.
     local base
-    base=$(pacman_strip_block "$1")
+    base=$(pacman_strip_block "$1") || return 1
     pacman_add_block "$base" "$EAC_MARK_BEGIN"$'\n'"IgnorePkg = $EAC_IGNORE_PKGS"$'\n'"$EAC_MARK_END"
 }
 
@@ -65,6 +68,7 @@ pacman_refresh_ignore() {
         return 0
     fi
     if ! new=$(pacman_system_conf "$conf"); then
+        warn "/etc/pacman.conf: the eac-arch IgnorePkg block has no end marker ($EAC_MARK_END); left unchanged, fix it by hand"
         return 0
     fi
     if [ "$new" = "$conf" ]; then
@@ -78,7 +82,7 @@ pacman_eac_conf() {
     # pacman_eac_conf <conf text> <foreign packages, space separated>: the
     # eac-arch pacman config.
     local base blk p ignore=""
-    base=$(pacman_strip_block "$1")
+    base=$(pacman_strip_block "$1") || return 1
     for p in $2; do
         case " $EAC_PACKAGES " in
             *" $p "*) continue ;;
@@ -99,7 +103,7 @@ setup_pacman_preflight() {
         die "cannot read /etc/pacman.conf" 20
     fi
     if ! pacman_system_conf "$conf" >/dev/null; then
-        die "/etc/pacman.conf has no [options] section" 20
+        die "/etc/pacman.conf has no [options] section, or an eac-arch block without its end marker ($EAC_MARK_END)" 20
     fi
 }
 

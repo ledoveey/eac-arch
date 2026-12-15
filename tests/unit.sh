@@ -192,6 +192,11 @@ f "pacman.conf without [options]" pacman_system_conf $'[core]\nInclude = x'
 t "system pacman.conf: every EAC module is in IgnorePkg" grep -qx 'IgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 systemd-boot-cachyos-signed cachyos-eac-signing-key' <<< "$once"
 old_block=$'#\n[options]\n# eac-arch: begin (EAC packages come from [cachyos] via eac-arch update)\nIgnorePkg = linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx systemd-boot-cachyos-signed cachyos-eac-signing-key\n# eac-arch: end\nArchitecture = auto\nIgnorePkg = foo\n\n[core]\nInclude = /etc/pacman.d/mirrorlist'
 eq "system pacman.conf: an old block is replaced by the current one" "$once" "$(pacman_system_conf "$old_block")"
+unterminated=$'#\n[options]\n# eac-arch: begin (EAC packages come from [cachyos] via eac-arch update)\nIgnorePkg = linux-cachyos-eac\nArchitecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist'
+strip_quiet() { pacman_strip_block "$1" >/dev/null; }
+f "pacman.conf: a block without its end marker is not stripped" strip_quiet "$unterminated"
+f "system pacman.conf: a block without its end marker is refused" pacman_system_conf "$unterminated"
+f "eac pacman.conf: a block without its end marker is refused" pacman_eac_conf "$unterminated" ""
 
 # actions: dry-run writes nothing, a real write is journaled with a backup.
 # set -e does not apply inside a function called from `if`, so every check

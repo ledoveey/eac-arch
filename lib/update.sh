@@ -46,7 +46,7 @@ EOF
 }
 
 cmd_update() {
-    local conf foreign p rc=0
+    local conf foreign eac_conf p rc=0
     local -a extra=() modules=() ignore=()
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -120,10 +120,14 @@ cmd_update() {
     fi
 
     # The config follows /etc/pacman.conf and the current AUR packages.
-    act_begin update
     conf=$(sys_cat /etc/pacman.conf)
     foreign=$(cmd_output pacman -Qqm 2>/dev/null | tr '\n' ' ' || true)
-    pacman_eac_conf "$conf" "$foreign" | act_write "$EAC_PACMAN_CONF" 644
+    if ! eac_conf=$(pacman_eac_conf "$conf" "$foreign"); then
+        err "/etc/pacman.conf has no [options] section, or an eac-arch block without its end marker ($EAC_MARK_END); nothing was changed."
+        return 1
+    fi
+    act_begin update
+    printf '%s\n' "$eac_conf" | act_write "$EAC_PACMAN_CONF" 644
     # The IgnorePkg block from an older eac-arch may list fewer EAC packages.
     pacman_refresh_ignore
 

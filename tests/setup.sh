@@ -1754,6 +1754,43 @@ check_eq "update nv580 open-dkms: module replaces it in one transaction" "pacman
 check_true "update nv580 open-dkms: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-580xx-open-dkms' "$d/log"
 show_log_on_fail "$before" "$d"
 
+# An eac-arch block without its end marker (edited by hand): stripping it
+# would drop every line after the begin marker, the repositories included.
+# update and setup refuse and change nothing.
+unterminated_block() {
+    {
+        printf '[options]\n# eac-arch: begin (EAC packages come from [cachyos] via eac-arch update)\n%s\n' "$OLD_IGNORE"
+        printf 'Architecture = auto\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n'
+        printf '[extra]\nInclude = /etc/pacman.d/mirrorlist\n'
+    } | fx_file /etc/pacman.conf
+}
+unterminated_installed() {
+    installed_machine
+    unterminated_block
+}
+d="$tmp/ignore-unterminated-update"
+before=$fail
+build "$d" laptop-sdboot-hybrid unterminated_installed
+snapshot "$d" > "$tmp/ignore-unterminated-update.before"
+rc=$(run_cmd "$d" update)
+check_eq "unterminated block update: rc" 1 "$rc"
+unchanged "unterminated block update" "$d" "$tmp/ignore-unterminated-update.before"
+check_true "unterminated block update: says why" grep -qF 'eac-arch block without its end marker' "$d/log"
+show_log_on_fail "$before" "$d"
+
+unterminated_fresh() {
+    laptop_pins_match
+    unterminated_block
+}
+d="$tmp/ignore-unterminated-setup"
+before=$fail
+build "$d" laptop-sdboot-hybrid unterminated_fresh
+snapshot "$d" > "$tmp/ignore-unterminated-setup.before"
+rc=$(run_setup "$d" setup)
+check_eq "unterminated block setup: rc" 20 "$rc"
+unchanged "unterminated block setup" "$d" "$tmp/ignore-unterminated-setup.before"
+show_log_on_fail "$before" "$d"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1
