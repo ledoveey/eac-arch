@@ -1,0 +1,24 @@
+ok	system	os.arch
+ok	system	arch.x86_64
+ok	firmware	uefi.ok
+info	firmware	vendor
+info	firmware	quirk.none
+change	firmware	sb.setup-mode
+ok	platform	tpm.2
+ok	platform	tpm.sha256
+ok	platform	iommu.on
+info	gpu	gpu.amd
+info	crypto	luks.none
+blocker	boot	esp.missing
+blocker	boot	loader.zfsbootmenu
+info	boot	initramfs.hooks
+info	boot	initramfs.preset.linux
+ok	modules	dkms.none
+change	modules	zfs.detected
+info	modules	zfs.root
+info	modules	zfs.boot-env
+ok	packages	zfs.module
+ok	packages	pin.systemd.ok
+ok	packages	root.space
+verdict	unsupported
+rc	20

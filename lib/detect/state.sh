@@ -18,6 +18,12 @@ detect_state() {
         fi
     fi
 
+    if [ "${ZFS_IN_USE:-0}" -eq 1 ]; then
+        if ! pkg_installed "$ZFS_EAC_MODULE"; then
+            missing="$missing $ZFS_EAC_MODULE"
+        fi
+    fi
+
     if [ -n "$missing" ]; then
         if pkg_installed linux-cachyos-eac; then
             add_finding warn "$area" state.partial "EAC packages partly installed; missing:$missing"

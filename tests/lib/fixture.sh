@@ -162,6 +162,8 @@ fx_iommu() {
     done
 }
 
+# Scenario files pass the extra sections; shellcheck sees only this file.
+# shellcheck disable=SC2120
 fx_pacman_conf() {
     # fx_pacman_conf [extra section...]
     {
@@ -181,4 +183,61 @@ fx_cachyos_repo() {
     fx_syncdb cachyos cachyos-eac-signing-key 1-2
     fx_syncdb cachyos yay 13.1.0-1
     fx_syncdb cachyos paru 2.1.0-1
+}
+
+# --- ZFS -----------------------------------------------------------------
+
+fx_zfs_desktop() {
+    # fx_zfs_desktop <root fstype> <root source>: AMD desktop, AMD GPU,
+    # systemd-boot with the ESP at /boot, firmware in Setup Mode, pins
+    # matching. The ZFS scenarios add their own signals on top.
+    fx_arch_os
+    fx_uefi
+    fx_dmi "Example Computers Inc." 3
+    fx_efivar_u8 SecureBoot "$FX_GLOBAL" 0
+    fx_efivar_u8 SetupMode "$FX_GLOBAL" 1
+    fx_efivar_utf16 LoaderInfo "$FX_LOADER" "systemd-boot 262.2-1-arch"
+    fx_tpm2 yes
+    fx_cpu AuthenticAMD
+    fx_iommu 8
+    fx_pci 0000:03:00.0 0x030000 0x1002 0x73bf
+    fx_file /proc/cmdline "root=ZFS=$2 rw"
+    fx_file /etc/mkinitcpio.conf 'HOOKS=(base udev autodetect microcode modconf keyboard keymap block zfs filesystems)'
+    fx_file /etc/mkinitcpio.d/linux.preset 'PRESETS=(default)
+default_image="/boot/initramfs-linux.img"'
+    # shellcheck disable=SC2119
+    fx_pacman_conf
+    fx_sparse /boot/initramfs-linux.img 40M
+
+    printf '6.18.1-arch1-1\n' | fx_cmd 0 uname -r
+    printf '/boot\n' | fx_cmd 0 bootctl --print-esp-path
+    printf '/boot\n' | fx_cmd 0 bootctl --print-boot-path
+    printf '/ %s %s\n/boot vfat /dev/nvme0n1p1\n' "$1" "$2" | fx_cmd 0 findmnt -rn -o TARGET,FSTYPE,SOURCE
+    printf 'Mounted on Avail Size\n/ 100000000000 500000000000\n/boot 800000000 1073741824\n' | fx_cmd 0 df -l -B1 --output=target,avail,size
+    printf 'BootCurrent: 0001\nBootOrder: 0001\nBoot0001* Linux Boot Manager\tHD(1,GPT,%s,0x800,0x200000)/\\EFI\\systemd\\systemd-bootx64.efi\n' "$FX_ZERO_UUID" | fx_cmd 0 efibootmgr
+    fx_cmd 0 lsblk -P -p -o NAME,TYPE,FSTYPE,MOUNTPOINTS <<'OUT'
+NAME="/dev/nvme0n1" TYPE="disk" FSTYPE="" MOUNTPOINTS=""
+NAME="/dev/nvme0n1p1" TYPE="part" FSTYPE="vfat" MOUNTPOINTS="/boot"
+NAME="/dev/nvme0n1p2" TYPE="part" FSTYPE="zfs_member" MOUNTPOINTS=""
+OUT
+    printf '' | fx_cmd 0 pacman -Qqm
+    fx_syncdb core systemd 262.2-1
+    fx_syncdb extra mesa 1:26.0.1-1
+    fx_cachyos_repo 620.85.02 262.2-1
+}
+
+fx_zfs_pacman_q() {
+    # fx_zfs_pacman_q [package version]...: base packages plus the given ones.
+    {
+        printf 'linux 6.18.1.arch1-1\nmkinitcpio 41-1\nsystemd 262.2-1\n'
+        while [ $# -ge 2 ]; do
+            printf '%s %s\n' "$1" "$2"
+            shift 2
+        done
+    } | sort | fx_cmd 0 pacman -Q
+}
+
+fx_eac_zfs_repo() {
+    # fx_eac_zfs_repo <zfs-utils pin>: [cachyos] provides the EAC ZFS module.
+    fx_syncdb cachyos linux-cachyos-eac-zfs 7.3.7-3 "linux-cachyos-eac=7.3.7-3" "zfs-utils=$1"
 }

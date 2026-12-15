@@ -1,0 +1,23 @@
+ok	system	os.arch
+ok	system	arch.x86_64
+ok	firmware	uefi.ok
+info	firmware	vendor
+info	firmware	quirk.none
+change	firmware	sb.setup-mode
+ok	platform	tpm.2
+ok	platform	tpm.sha256
+ok	platform	iommu.on
+info	gpu	gpu.amd
+info	crypto	luks.none
+ok	boot	esp.boot
+ok	boot	loader.systemd-boot
+info	boot	initramfs.hooks
+info	boot	initramfs.preset.linux
+ok	boot	esp.space
+change	modules	zfs.detected
+ok	packages	zfs.module
+ok	packages	pin.zfs-utils.ok
+ok	packages	pin.systemd.ok
+ok	packages	root.space
+verdict	changes
+rc	10

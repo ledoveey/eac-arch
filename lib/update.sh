@@ -32,6 +32,7 @@ EOF
 
 cmd_update() {
     local conf foreign
+    local -a extra=()
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) EAC_ARCH_DRY_RUN=1 ;;
@@ -54,6 +55,15 @@ cmd_update() {
         return 1
     fi
     info "eac-arch update"
+    # ZFS may have been added since setup: the signed EAC module goes into
+    # the same transaction (pins_check stops if [cachyos] lacks it).
+    detect_zfs
+    if [ "$ZFS_IN_USE" -eq 1 ]; then
+        if ! pkg_installed "$ZFS_EAC_MODULE"; then
+            info "ZFS in use ($ZFS_SIGNALS): installing $ZFS_EAC_MODULE in the same transaction"
+            extra=(--needed "$ZFS_EAC_MODULE")
+        fi
+    fi
     if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
         info "Dry run: checks the pins, shows the changes, changes nothing"
     fi
@@ -71,7 +81,7 @@ cmd_update() {
     fi
 
     info "Updating Arch and the EAC packages in one transaction"
-    act_run - pacman --config "$EAC_PACMAN_CONF" -Syu
+    act_run - pacman --config "$EAC_PACMAN_CONF" -Syu "${extra[@]}"
 
     # A new systemd-boot-cachyos-signed only lands in /usr; copy it to the ESP.
     BOOT_LOADER=systemd-boot

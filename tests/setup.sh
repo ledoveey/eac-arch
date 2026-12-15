@@ -989,6 +989,118 @@ rc=$(run_fix "$d" fix apply fortnite-nvidia -y)
 check_eq "fix apply over an existing setting: refused" 1 "$rc"
 check_true "fix apply over an existing setting: nothing written" test ! -e "$d/root$FIXF"
 
+# --- 23. ZFS ----------------------------------------------------------------------
+zfs_fstab() {
+    printf 'rpool/ROOT/arch / zfs rw 0 0\nUUID=0000-0000 /boot vfat rw,umask=0077 0 2\n' | fx_file /etc/fstab
+    fx_file /boot/EFI/systemd/systemd-bootx64.efi "placeholder systemd-boot"
+}
+zfs_pkg_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-zfs"
+
+# Prebuilt module, root on ZFS: the dry run names the module and why.
+d="$tmp/zfs-dry"
+before=$fail
+build "$d" zfs-prebuilt-root zfs_fstab
+snapshot "$d" > "$tmp/zfs-dry.before"
+rc=$(run_setup "$d" "" --dry-run)
+check_eq "zfs dry-run: rc" 0 "$rc"
+snapshot "$d" > "$tmp/zfs-dry.after"
+check_true "zfs dry-run: fake root unchanged" cmp -s "$tmp/zfs-dry.before" "$tmp/zfs-dry.after"
+check_true "zfs dry-run: runs nothing" test ! -e "$d/commands"
+check_true "zfs dry-run: plan installs the module" grep -q 'install: .* linux-cachyos-eac-zfs$' "$d/log"
+check_true "zfs dry-run: ZFS notice" grep -q 'ZFS: linux-cachyos-eac-zfs is included because ZFS is in use' "$d/log"
+check_true "zfs dry-run: names the signals" grep -q 'Detected by: packages: zfs-linux zfs-utils; zfs kernel module loaded; imported pools: rpool; root file system on ZFS (rpool/ROOT/arch)' "$d/log"
+check_true "zfs dry-run: root on ZFS note" grep -q 'The root file system is on ZFS' "$d/log"
+check_true "zfs dry-run: transaction shown" grep -qF "[dry-run] ${zfs_pkg_line// / }" "$d/log"
+show_log_on_fail "$before" "$d"
+
+# The real run installs it in the same transaction.
+d="$tmp/zfs"
+before=$fail
+build "$d" zfs-prebuilt-root zfs_fstab
+rc=$(run_setup "$d" setup)
+check_eq "zfs: rc" 0 "$rc"
+check_true "zfs: module in the package transaction" grep -qxF "$zfs_pkg_line" "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# DKMS: the same module.
+d="$tmp/zfs-dkms"
+before=$fail
+build "$d" zfs-dkms zfs_fstab
+rc=$(run_setup "$d" setup)
+check_eq "zfs dkms: rc" 0 "$rc"
+check_true "zfs dkms: module in the package transaction" grep -qxF "$zfs_pkg_line" "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# The fresh databases have no EAC ZFS module: stop before installing anything.
+zfs_module_gone() {
+    zfs_fstab
+    printf "error: package 'linux-cachyos-eac-zfs' was not found\n" \
+        | fx_cmd 1 pacman --config "$PCONF" --dbpath "$PDB" -Si cachyos/linux-cachyos-eac-zfs
+}
+d="$tmp/zfs-gone"
+before=$fail
+build "$d" zfs-prebuilt-root zfs_module_gone
+rc=$(run_setup "$d" setup)
+check_eq "zfs gone: rc" 21 "$rc"
+check_true "zfs gone: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
+check_true "zfs gone: no boot entry" test ! -e "$d/root/boot/loader/entries/cachyos-eac.conf"
+check_true "zfs gone: says why" grep -q 'ZFS is in use, but \[cachyos\] has no linux-cachyos-eac-zfs' "$d/log"
+check_true "zfs gone: explains the risk" grep -q 'could leave the EAC boot unbootable' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# The fresh module pins another zfs-utils than the installed one.
+zfs_utils_newer() {
+    zfs_fstab
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-zfs\nVersion         : 7.3.8-1\nDepends On      : linux-cachyos-eac=7.3.8-1  zfs-utils=2.4.2\n' \
+        | fx_cmd 0 pacman --config "$PCONF" --dbpath "$PDB" -Si cachyos/linux-cachyos-eac-zfs
+}
+d="$tmp/zfs-utils"
+before=$fail
+build "$d" zfs-prebuilt-root zfs_utils_newer
+rc=$(run_setup "$d" setup)
+check_eq "zfs utils: rc" 21 "$rc"
+check_true "zfs utils: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
+check_true "zfs utils: names the mismatch" grep -q 'needs zfs-utils=2.4.2, but 2.4.1-1 is installed' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Only a pool shows ZFS and [cachyos] has no module: refused before any change.
+d="$tmp/zfs-pool"
+build "$d" zfs-pool-only zfs_fstab
+snapshot "$d" > "$tmp/zfs-pool.before"
+rc=$(run_setup "$d" setup)
+check_eq "zfs pool only: rc" 20 "$rc"
+snapshot "$d" > "$tmp/zfs-pool.after"
+check_true "zfs pool only: fake root unchanged" cmp -s "$tmp/zfs-pool.before" "$tmp/zfs-pool.after"
+check_true "zfs pool only: no command run" test ! -e "$d/commands"
+
+# ZFSBootMenu, ESP not mounted: no crash, refused, and says what is possible.
+d="$tmp/zfs-zbm"
+before=$fail
+build "$d" zfs-bootmenu
+rc=$(run_setup "$d" "" --dry-run)
+check_eq "zfs zbm: rc" 20 "$rc"
+check_true "zfs zbm: no command run" test ! -e "$d/commands"
+check_true "zfs zbm: names ZFSBootMenu" grep -q 'Booted via ZFSBootMenu' "$d/log"
+check_true "zfs zbm: says what setup cannot do" grep -q 'cannot add the EAC kernel to ZFSBootMenu' "$d/log"
+check_true "zfs zbm: no shell error" test -z "$(grep -E 'unbound variable|command not found|syntax error' "$d/log" || true)"
+show_log_on_fail "$before" "$d"
+
+# Update: ZFS added after setup brings the module into the same transaction.
+zfs_after_setup() {
+    installed_machine
+    fx_dir /sys/module/zfs
+    printf 'zfs-linux 2.4.1_6.18.1.arch1.1-1\nzfs-utils 2.4.1-1\n' >> "$FX_CMD/pacman_-Q.out"
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-zfs\nVersion         : 7.3.7-3\nDepends On      : linux-cachyos-eac=7.3.7-3  zfs-utils=2.4.1\n' \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-zfs
+}
+d="$tmp/up-zfs"
+before=$fail
+build "$d" laptop-sdboot-hybrid zfs_after_setup
+rc=$(run_cmd "$d" update)
+check_eq "update zfs: rc" 0 "$rc"
+check_eq "update zfs: module in the transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac-zfs" "$(cat "$d/commands" 2>/dev/null)"
+show_log_on_fail "$before" "$d"
+
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
     exit 1

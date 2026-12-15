@@ -20,6 +20,12 @@ EAC_ARCH_LIB="$root/lib"
 . "$root/lib/detect/boot.sh"
 # shellcheck source=../lib/detect/packages.sh
 . "$root/lib/detect/packages.sh"
+# shellcheck source=../lib/pkgs.sh
+. "$root/lib/pkgs.sh"
+# shellcheck source=../lib/detect/modules.sh
+. "$root/lib/detect/modules.sh"
+# shellcheck source=lib/fixture.sh
+. "$root/tests/lib/fixture.sh"
 # shellcheck source=../lib/actions.sh
 . "$root/lib/actions.sh"
 # shellcheck source=../lib/setup/esp.sh
@@ -236,6 +242,94 @@ syncdb_reextract() (
 )
 t "syncdb: re-extracting replaces the old database" syncdb_reextract
 rm -rf "$db_root"
+
+# ZFS detection: each signal on its own, and none. Runs detect_zfs in a
+# subshell against a fixture machine and prints what it found.
+zfs_probe() {
+    # zfs_probe <fixture function>: "<in use>|<root>|<signals>"
+    local dir
+    dir=$(mktemp -d)
+    (
+        fx_init "$dir"
+        printf '/ ext4 /dev/sda2\n' | fx_cmd 0 findmnt -rn -o TARGET,FSTYPE,SOURCE
+        printf 'linux 6.18.1.arch1-1\n' | fx_cmd 0 pacman -Q
+        "$1"
+    )
+    (
+        EAC_ARCH_SYSROOT=$dir/root
+        EAC_ARCH_FIXTURES=$dir/cmd
+        PKGS_LOADED=0
+        PKG_VERSION=()
+        MOUNTS=""
+        pkgs_load
+        detect_zfs
+        printf '%s|%s|%s' "$ZFS_IN_USE" "$ZFS_ROOT" "$ZFS_SIGNALS"
+    ) 2>&1
+    rm -rf "$dir"
+}
+zfs_none() { :; }
+zfs_dkms() {
+    printf 'linux 6.18.1.arch1-1\nzfs-dkms 2.4.1-1\nzfs-utils 2.4.1-1\n' | fx_cmd 0 pacman -Q
+    fx_dir /var/lib/dkms/zfs/2.4.1
+}
+zfs_prebuilt() {
+    printf 'linux-lts 6.12.60-1\nzfs-linux-lts 2.4.1_6.12.60.1-1\nzfs-utils 2.4.1-1\n' | fx_cmd 0 pacman -Q
+}
+zfs_lsmod() {
+    fx_file /proc/modules 'zfs 6602752 6 - Live 0x0000000000000000 (POE)'
+}
+zfs_sysmodule() {
+    fx_dir /sys/module/zfs
+}
+zfs_pool() {
+    fx_file /dev/zfs ""
+    printf 'tank\nbackup\n' | fx_cmd 0 zpool list -H -o name
+}
+zfs_pool_nodev() {
+    # zpool installed, /dev/zfs missing: zpool is never run (it could load
+    # the module); no fixture exists, so running it would print an error.
+    :
+}
+zfs_pool_missing_cmd() {
+    fx_file /dev/zfs ""
+    fx_missing_cmd zpool
+}
+zfs_pool_fails() {
+    fx_file /dev/zfs ""
+    printf 'no pools available\n' | fx_cmd 1 zpool list -H -o name
+}
+zfs_pool_none() {
+    fx_file /dev/zfs ""
+    printf 'no pools available\n' | fx_cmd 0 zpool list -H -o name
+}
+zfs_root() {
+    printf '/ zfs rpool/ROOT/arch\n/boot vfat /dev/sda1\n' | fx_cmd 0 findmnt -rn -o TARGET,FSTYPE,SOURCE
+}
+zfs_no_mounts() {
+    printf '' | fx_cmd 1 findmnt -rn -o TARGET,FSTYPE,SOURCE
+}
+eq "zfs: none" "0|0|" "$(zfs_probe zfs_none)"
+eq "zfs: dkms" "1|0|packages: zfs-dkms zfs-utils; DKMS module zfs" "$(zfs_probe zfs_dkms)"
+eq "zfs: prebuilt zfs-linux-lts" "1|0|packages: zfs-linux-lts zfs-utils" "$(zfs_probe zfs_prebuilt)"
+eq "zfs: module in /proc/modules" "1|0|zfs kernel module loaded" "$(zfs_probe zfs_lsmod)"
+eq "zfs: module in /sys/module" "1|0|zfs kernel module loaded" "$(zfs_probe zfs_sysmodule)"
+eq "zfs: pools only" "1|0|imported pools: tank backup" "$(zfs_probe zfs_pool)"
+eq "zfs: zpool not run without /dev/zfs" "0|0|" "$(zfs_probe zfs_pool_nodev)"
+eq "zfs: zpool not installed" "0|0|" "$(zfs_probe zfs_pool_missing_cmd)"
+eq "zfs: zpool fails" "0|0|" "$(zfs_probe zfs_pool_fails)"
+eq "zfs: zpool reports no pools" "0|0|" "$(zfs_probe zfs_pool_none)"
+eq "zfs: root on ZFS" "1|1|root file system on ZFS (rpool/ROOT/arch)" "$(zfs_probe zfs_root)"
+eq "zfs: no mount table" "0|0|" "$(zfs_probe zfs_no_mounts)"
+
+# setup: the ZFS module is planned whenever ZFS is in use
+zfs_plan() {
+    # zfs_plan <in use>: SETUP_PACKAGES
+    ZFS_IN_USE=$1 GPU_EAC_MODULE="" GPU_NVIDIA_GEN=""
+    setup_package_list
+    printf '%s' "${SETUP_PACKAGES[*]}"
+}
+eq "plan: ZFS in use" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-zfs" "$(zfs_plan 1)"
+eq "plan: no ZFS" "linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools" "$(zfs_plan 0)"
 
 printf 'unit: %d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then

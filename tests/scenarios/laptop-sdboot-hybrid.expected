@@ -21,6 +21,7 @@ info	boot	initramfs.preset.linux
 root	boot	esp.space-estimate
 ok	boot	esp.space
 ok	modules	dkms.none
+ok	modules	zfs.none
 ok	packages	pin.systemd.ok
 warn	packages	pin.nvidia-utils.mismatch
 ok	packages	root.space

@@ -8,7 +8,7 @@
 # or /boot/efi is migrated by setup; a separate /boot partition is not.
 
 BOOT_ESP=""
-BOOT_LOADER=""       # systemd-boot | grub | limine | refind | uki | shim | unknown
+BOOT_LOADER=""       # systemd-boot | grub | limine | refind | uki | shim | zfsbootmenu | unknown
 BOOT_ESP_READABLE=0
 MOUNTS=""
 ROOT_ENCRYPTED=0
@@ -145,6 +145,7 @@ detect_boot_loader() {
     path=${line,,}
     case "$path" in
         *shim*) BOOT_LOADER=shim ;;
+        *zfsbootmenu*|*"\\efi\\zbm\\"*) BOOT_LOADER=zfsbootmenu ;;
         *grub*) BOOT_LOADER=grub ;;
         *limine*) BOOT_LOADER=limine ;;
         *refind*) BOOT_LOADER=refind ;;
@@ -244,8 +245,13 @@ detect_boot() {
         shim)
             add_finding blocker "$area" loader.shim "Booted via shim (MOK)" \
                 "shim/MOK setups are not supported yet." ;;
+        zfsbootmenu)
+            add_finding blocker "$area" loader.zfsbootmenu "Booted via ZFSBootMenu" \
+                "Not supported: setup boots the EAC kernel through the CachyOS-signed systemd-boot from the ESP at /boot and cannot add it to ZFSBootMenu." ;;
         *)
-            if [ "$BOOT_ESP_READABLE" -eq 1 ]; then
+            if [ -z "$BOOT_ESP" ]; then
+                add_finding info "$area" loader.unknown-no-esp "Boot loader not identified (no EFI system partition mounted)"
+            elif [ "$BOOT_ESP_READABLE" -eq 1 ]; then
                 add_finding blocker "$area" loader.unknown "Could not identify the boot loader"
             else
                 add_finding root "$area" loader.unknown-root "Boot loader at the firmware fallback path; identifying it needs root"

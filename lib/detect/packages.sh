@@ -10,6 +10,40 @@
 
 EAC_PACKAGES="linux-cachyos-eac linux-cachyos-eac-nvidia-open linux-cachyos-eac-nvidia-580xx linux-cachyos-eac-zfs linux-cachyos-eac-r8125 linux-cachyos-eac-headers systemd-boot-cachyos-signed cachyos-eac-signing-key cachyos-keyring cachyos-mirrorlist"
 
+_check_zfs_module() {
+    # ZFS in use: the signed EAC ZFS module must exist in [cachyos], and if
+    # it pins zfs-utils, the installed zfs-utils must match the pin.
+    local ver pin inst
+    if [ "${ZFS_IN_USE:-0}" -ne 1 ]; then
+        return 0
+    fi
+    if ! syncdb_has_repo cachyos; then
+        add_finding info packages zfs.module-unknown "Could not look up $ZFS_EAC_MODULE ([cachyos] database not available)" \
+            "setup checks it against fresh databases and stops before installing anything if it is missing."
+        return 0
+    fi
+    if ! ver=$(syncdb_version cachyos "$ZFS_EAC_MODULE"); then
+        add_finding blocker packages zfs.module-missing "ZFS is in use, but [cachyos] has no $ZFS_EAC_MODULE" \
+            "Without the signed ZFS module the EAC kernel cannot import your pools (or mount a ZFS root). setup refuses."
+        return 0
+    fi
+    add_finding ok packages zfs.module "$ZFS_EAC_MODULE $ver is in [cachyos]"
+    pin=$(syncdb_pin cachyos "$ZFS_EAC_MODULE" zfs-utils || true)
+    inst=$(pkg_version zfs-utils)
+    if [ -z "$pin" ]; then
+        return 0
+    fi
+    if [ -z "$inst" ]; then
+        return 0
+    fi
+    if pin_matches "$pin" "$inst"; then
+        add_finding ok packages pin.zfs-utils.ok "$ZFS_EAC_MODULE needs zfs-utils=$pin, installed $inst"
+    else
+        add_finding blocker packages pin.zfs-utils.mismatch "$ZFS_EAC_MODULE needs zfs-utils=$pin, but $inst is installed" \
+            "pacman cannot install both. Wait until the versions match (archzfs/AUR and CachyOS rebuild at different times). Never force."
+    fi
+}
+
 _check_pin() {
     # _check_pin <eac pkg> <dep> <arch repo> <id>
     local pin repo_ver inst
@@ -71,6 +105,7 @@ detect_packages() {
             '') add_finding info "$area" "syncdb.$p.missing" "[$p]: database not available (offline?); related checks skipped" ;;
         esac
     done
+    _check_zfs_module
     if syncdb_has_repo cachyos; then
         if syncdb_has_repo core; then
             _check_pin systemd-boot-cachyos-signed systemd core pin.systemd
