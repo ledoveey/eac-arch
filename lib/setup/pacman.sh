@@ -377,6 +377,15 @@ pins_explain() {
     msg "Never force it (-dd, --overwrite). /var/lib/pacman/sync was not touched."
 }
 
+nvidia_580xx_dkms_replaced() {
+    # rc 0 when the transaction must replace nvidia-580xx-dkms: the machine
+    # needs the EAC 580xx module, which conflicts with it (NVIDIA-MODULE).
+    if [ "${GPU_EAC_MODULE:-}" != "$NVIDIA_580XX_EAC_MODULE" ]; then
+        return 1
+    fi
+    pkg_installed nvidia-580xx-dkms
+}
+
 setup_package_list() {
     # Fills SETUP_PACKAGES (EAC packages, Arch tools, NVIDIA replacements)
     # and SETUP_REPLACED (installed NVIDIA packages they replace).
@@ -393,6 +402,13 @@ setup_package_list() {
     # r8125: always the signed EAC module, DKMS or prebuilt (detect_r8125).
     if [ "${R8125_IN_USE:-0}" -eq 1 ]; then
         SETUP_PACKAGES+=("$R8125_EAC_MODULE")
+    fi
+    # Maxwell to Volta: nvidia-580xx-dkms conflicts with the EAC 580xx module
+    # (NVIDIA-MODULE). There is no precompiled 580xx module for the Arch
+    # kernels; nvidia-580xx-utils stays (both pin the same version, see
+    # pins_check_nvidia_580xx).
+    if nvidia_580xx_dkms_replaced; then
+        SETUP_REPLACED+=(nvidia-580xx-dkms)
     fi
     # The EAC NVIDIA module conflicts with nvidia-open-dkms (NVIDIA-MODULE);
     # Turing and newer also need the open modules instead of the closed ones.

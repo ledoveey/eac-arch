@@ -7,8 +7,8 @@
 #   linux-cachyos-eac-nvidia-open    Turing and newer (open kernel modules)
 #   linux-cachyos-eac-nvidia-580xx   Maxwell to Volta (legacy branch)
 # eac-setup picks it from the installed packages ("nvidia-580xx" or
-# "nvidia-open"). nvidia-open-dkms conflicts with it (NVIDIA-MODULE); the
-# precompiled nvidia-open / nvidia-open-lts do not.
+# "nvidia-open"). nvidia-open-dkms and nvidia-580xx-dkms conflict with it
+# (NVIDIA-MODULE); the precompiled nvidia-open / nvidia-open-lts do not.
 
 GPU_NVIDIA=0
 GPU_NVIDIA_GEN=""     # turing+ | maxwell-volta | old
@@ -113,8 +113,19 @@ detect_gpu() {
         *" nvidia-open "*|*" nvidia-open-lts "*)
             add_finding ok "$area" nvidia.precompiled "Precompiled open NVIDIA modules ($flavour)" ;;
         *" nvidia-580xx-dkms "*)
-            add_finding warn "$area" nvidia.580xx-dkms "nvidia-580xx-dkms installed" \
-                "Untested with linux-cachyos-eac-nvidia-580xx." ;;
+            if [ "$GPU_EAC_MODULE" = "$NVIDIA_580XX_EAC_MODULE" ]; then
+                # Neither Arch nor [cachyos] has a precompiled 580xx module
+                # for linux, linux-lts and the other Arch kernels.
+                add_finding change "$area" nvidia.580xx-dkms "nvidia-580xx-dkms conflicts with the EAC NVIDIA module (NVIDIA-MODULE)" \
+                    "setup replaces it with $NVIDIA_580XX_EAC_MODULE in the same transaction"
+                for k in $(pkg_kernels); do
+                    add_finding warn "$area" "nvidia.no-precompiled.$k" \
+                        "No precompiled NVIDIA 580xx module for $k; it would boot without the NVIDIA driver"
+                done
+            else
+                add_finding warn "$area" nvidia.580xx-dkms "nvidia-580xx-dkms installed" \
+                    "Untested with linux-cachyos-eac-nvidia-580xx."
+            fi ;;
         *" nvidia-dkms "*|*" nvidia "*|*" nvidia-lts "*)
             if [ "$GPU_NVIDIA_GEN" = turing+ ]; then
                 add_finding change "$area" nvidia.closed "Proprietary (closed) NVIDIA modules ($flavour)" \

@@ -118,6 +118,11 @@ EOF
     if [ "${#SETUP_REPLACED[@]}" -gt 0 ]; then
         printf '     replacing %s in the same transaction (pacman asks; answer y)\n' "${SETUP_REPLACED[*]}"
     fi
+    if nvidia_580xx_dkms_replaced; then
+        printf '     NVIDIA 580xx: %s replaces nvidia-580xx-dkms (they conflict), in the\n' "$NVIDIA_580XX_EAC_MODULE"
+        printf '     same transaction; nvidia-580xx-utils stays. No precompiled 580xx module exists\n'
+        printf '     for your other kernels: they boot without the NVIDIA driver afterwards.\n'
+    fi
     if [ "$ZFS_IN_USE" -eq 1 ]; then
         printf '     ZFS: %s is included because ZFS is in use.\n' "$ZFS_EAC_MODULE"
         printf '     Detected by: %s.\n' "$ZFS_SIGNALS"

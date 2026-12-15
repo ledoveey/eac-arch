@@ -1234,7 +1234,7 @@ nv580_fstab() {
     printf "error: package 'nvidia-580xx-utils' was not found\n" \
         | fx_cmd 1 pacman --config "$PCONF" --dbpath "$PDB" -Si extra/nvidia-580xx-utils
 }
-nv580_pkg_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx"
+nv580_pkg_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-580xx-dkms linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx"
 
 # The installed nvidia-580xx-utils (AUR) fits the pin: installed with the kernel.
 d="$tmp/nv580"
@@ -1245,6 +1245,25 @@ check_eq "nv580: rc" 0 "$rc"
 check_true "nv580: module in the package transaction" grep -qxF "$nv580_pkg_line" "$d/commands"
 check_true "nv580: module found in the fresh databases" grep -q 'NVIDIA 580xx: linux-cachyos-eac-nvidia-580xx 7.3.7-3 found in \[cachyos\]' "$d/log"
 check_true "nv580: pin checked against the installed utils" grep -q 'linux-cachyos-eac-nvidia-580xx needs nvidia-580xx-utils=580.196.07, installed 580.196.07-1' "$d/log"
+# nvidia-580xx-dkms conflicts with the EAC 580xx module (NVIDIA-MODULE):
+# replaced in the same transaction, like nvidia-open-dkms on Turing.
+check_true "nv580: plan names the replaced package" grep -q 'replacing nvidia-580xx-dkms in the same transaction (pacman asks; answer y)' "$d/log"
+check_true "nv580: plan explains the 580xx replacement" grep -q 'NVIDIA 580xx: linux-cachyos-eac-nvidia-580xx replaces nvidia-580xx-dkms' "$d/log"
+check_true "nv580: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-580xx-dkms' "$d/log"
+check_true "nv580: check line in the plan" grep -q 'nvidia-580xx-dkms conflicts with the EAC NVIDIA module (NVIDIA-MODULE)' "$d/log"
+check_true "nv580: warns that linux loses the NVIDIA module" grep -q 'No precompiled NVIDIA 580xx module for linux; it would boot without the NVIDIA driver' "$d/log"
+check_true "nv580: no precompiled replacement" test -z "$(grep -e '-Syu' "$d/commands" | grep -w -e nvidia-open -e nvidia-open-lts || true)"
+show_log_on_fail "$before" "$d"
+
+# Dry run: the plan and the transaction show the replacement, nothing runs.
+d="$tmp/nv580-dry"
+before=$fail
+build "$d" nvidia-580xx nv580_fstab
+rc=$(run_setup "$d" "" --dry-run)
+check_eq "nv580 dry-run: rc" 0 "$rc"
+check_true "nv580 dry-run: plan names the replaced package" grep -q 'replacing nvidia-580xx-dkms in the same transaction (pacman asks; answer y)' "$d/log"
+check_true "nv580 dry-run: transaction ignores the replaced package" grep -qF "[dry-run] $nv580_pkg_line" "$d/log"
+check_true "nv580 dry-run: no package transaction run" test -z "$(grep -e '-Syu' "$d/commands" 2>/dev/null || true)"
 show_log_on_fail "$before" "$d"
 
 # The fresh databases have no EAC 580xx module: stop before installing anything.
@@ -1328,6 +1347,50 @@ rc=$(run_cmd "$d" update)
 check_eq "update nv580: rc" 0 "$rc"
 check_eq "update nv580: one transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu" "$(cat "$d/commands" 2>/dev/null)"
 check_true "update nv580: pin checked" grep -q 'linux-cachyos-eac-nvidia-580xx needs nvidia-580xx-utils=580.196.07, installed 580.196.07-1' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Update: nvidia-580xx-dkms was installed again after setup and took the
+# place of the EAC 580xx module (NVIDIA-MODULE): the module comes back and
+# replaces it in the same transaction.
+nv580_dkms_again() {
+    installed_machine
+    rm -rf "$FX_ROOT/sys/bus/pci/devices/"*
+    fx_pci 0000:01:00.0 0x030000 0x10de 0x1b80
+    sed -i '/nvidia-open\|nvidia-utils/d' "$FX_CMD/pacman_-Q.out"
+    printf 'nvidia-580xx-dkms 580.196.07-1\nnvidia-580xx-utils 580.196.07-1\n' >> "$FX_CMD/pacman_-Q.out"
+    printf 'nvidia-580xx-dkms\nnvidia-580xx-utils\n' | fx_cmd 0 pacman -Qqm
+    printf "error: package 'nvidia-580xx-utils' was not found\n" \
+        | fx_cmd 1 pacman --config "$CONF" --dbpath "$CHECKDB" -Si extra/nvidia-580xx-utils
+    printf 'Repository      : cachyos\nName            : linux-cachyos-eac-nvidia-580xx\nVersion         : 7.3.7-3\nDepends On      : linux-cachyos-eac=7.3.7-3  nvidia-580xx-utils=580.196.07  libglvnd\n' \
+        | fx_cmd 0 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-nvidia-580xx
+}
+nv580_up_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-580xx-dkms linux-cachyos-eac-nvidia-580xx"
+d="$tmp/up-nv580-dkms"
+before=$fail
+build "$d" laptop-sdboot-hybrid nv580_dkms_again
+rc=$(run_cmd "$d" --dry-run update)
+check_eq "update nv580 dkms dry-run: rc" 0 "$rc"
+check_true "update nv580 dkms dry-run: shows the replacement" grep -qF "[dry-run] $nv580_up_line" "$d/log"
+check_true "update nv580 dkms dry-run: runs nothing" test ! -e "$d/commands"
+rc=$(run_cmd "$d" update)
+check_eq "update nv580 dkms: rc" 0 "$rc"
+check_eq "update nv580 dkms: module replaces dkms in one transaction" "$nv580_up_line" "$(cat "$d/commands" 2>/dev/null)"
+check_true "update nv580 dkms: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-580xx-dkms' "$d/log"
+check_true "update nv580 dkms: pin checked" grep -q 'linux-cachyos-eac-nvidia-580xx needs nvidia-580xx-utils=580.196.07, installed 580.196.07-1' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Same, but [cachyos] has no EAC 580xx module: nothing changes.
+nv580_dkms_again_gone() {
+    nv580_dkms_again
+    printf "error: package 'linux-cachyos-eac-nvidia-580xx' was not found\n" \
+        | fx_cmd 1 pacman --config "$CONF" --dbpath "$CHECKDB" -Si cachyos/linux-cachyos-eac-nvidia-580xx
+}
+d="$tmp/up-nv580-dkms-gone"
+before=$fail
+build "$d" laptop-sdboot-hybrid nv580_dkms_again_gone
+rc=$(run_cmd "$d" update)
+check_eq "update nv580 dkms gone: rc" 21 "$rc"
+check_true "update nv580 dkms gone: no transaction" test ! -e "$d/commands"
 show_log_on_fail "$before" "$d"
 
 # Update: the EAC 580xx module is gone from [cachyos]: nothing changes.

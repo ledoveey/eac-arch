@@ -36,7 +36,7 @@ EOF
 
 cmd_update() {
     local conf foreign
-    local -a extra=() modules=()
+    local -a extra=() modules=() ignore=()
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) EAC_ARCH_DRY_RUN=1 ;;
@@ -75,8 +75,25 @@ cmd_update() {
             modules+=("$R8125_EAC_MODULE")
         fi
     fi
+    # Maxwell to Volta: nvidia-580xx-dkms (re)installed since setup took the
+    # place of the EAC 580xx module (NVIDIA-MODULE). The module comes back and
+    # replaces it in the same transaction, as in setup. Only the 580xx module
+    # is handled here: for other GPUs update keeps what is installed.
+    detect_gpu
+    if [ "$GPU_EAC_MODULE" = "$NVIDIA_580XX_EAC_MODULE" ]; then
+        if ! pkg_installed "$NVIDIA_580XX_EAC_MODULE"; then
+            info "NVIDIA 580xx GPU: installing $NVIDIA_580XX_EAC_MODULE in the same transaction"
+            modules+=("$NVIDIA_580XX_EAC_MODULE")
+        fi
+        if nvidia_580xx_dkms_replaced; then
+            info "Replaced in the same transaction: nvidia-580xx-dkms (conflicts with $NVIDIA_580XX_EAC_MODULE). Pacman asks \"Remove ...? [y/N]\": answer y. Answering n cancels the whole transaction; nothing changes."
+            ignore=(--ignore nvidia-580xx-dkms)
+        fi
+    else
+        GPU_EAC_MODULE=""
+    fi
     if [ "${#modules[@]}" -gt 0 ]; then
-        extra=(--needed "${modules[@]}")
+        extra=(--needed "${ignore[@]}" "${modules[@]}")
     fi
     if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
         info "Dry run: checks the pins, shows the changes, changes nothing"
