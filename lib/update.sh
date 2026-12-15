@@ -10,9 +10,12 @@
 # (no -dd, no --overwrite); if the repositories change in between, pacman
 # refuses the transaction on its own.
 #
-# Exit codes: 0 updated, 1 error, 2 usage, 5 verification failed after the
-# update, 21 waiting for CachyOS (pins do not match, or a needed EAC module
-# such as linux-cachyos-eac-zfs, -r8125 or -nvidia-580xx is missing; nothing
+# Exit codes: 0 updated, 1 error, 2 usage, 4 declined, 5 verification
+# failed after the update, 7 consent needed (the update would replace
+# nvidia-580xx-dkms or nvidia-580xx-open-dkms, kernels would lose their
+# NVIDIA driver, and there is no terminal to ask; nothing changed),
+# 21 waiting for CachyOS (pins do not match, or a needed EAC module such as
+# linux-cachyos-eac-zfs, -r8125 or -nvidia-580xx is missing; nothing
 # changed).
 
 # shellcheck source=setup.sh
@@ -20,14 +23,22 @@
 
 update_usage() {
     cat <<'EOF'
-Usage: eac-arch [--dry-run] update
+Usage: eac-arch [--dry-run] update [--accept-kernels-without-nvidia]
 
 Updates Arch and the EAC packages in one pacman transaction. First checks,
 without touching the system's package databases, that the EAC packages fit
 the current Arch versions; if CachyOS has not rebuilt them yet, it says so
 and changes nothing. Needs root.
 
-Exit codes: 0 updated, 5 verification failed after the update,
+  --accept-kernels-without-nvidia
+            Agree in advance that your Arch kernels boot without the NVIDIA
+            driver when the update replaces nvidia-580xx-dkms or
+            nvidia-580xx-open-dkms (installed again after setup) with the EAC
+            580xx module. Without it, update asks; with no terminal, it stops
+            (exit code 7) before changing anything.
+
+Exit codes: 0 updated, 4 declined, 5 verification failed after the update,
+7 consent needed (no terminal to ask, see --accept-kernels-without-nvidia),
 21 waiting for CachyOS (pins do not match, or a needed EAC module such as
 linux-cachyos-eac-zfs, linux-cachyos-eac-r8125 or
 linux-cachyos-eac-nvidia-580xx is missing; nothing changed).
@@ -35,11 +46,12 @@ EOF
 }
 
 cmd_update() {
-    local conf foreign
+    local conf foreign p rc=0
     local -a extra=() modules=() ignore=()
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) EAC_ARCH_DRY_RUN=1 ;;
+            --accept-kernels-without-nvidia) EAC_ARCH_ACCEPT_NO_NVIDIA=1 ;;
             -h|--help) update_usage; return 0 ;;
             *) err "update: unknown argument: $1"; update_usage >&2; return 2 ;;
         esac
@@ -75,10 +87,12 @@ cmd_update() {
             modules+=("$R8125_EAC_MODULE")
         fi
     fi
-    # Maxwell to Volta: nvidia-580xx-dkms (re)installed since setup took the
-    # place of the EAC 580xx module (NVIDIA-MODULE). The module comes back and
-    # replaces it in the same transaction, as in setup. Only the 580xx module
-    # is handled here: for other GPUs update keeps what is installed.
+    # Maxwell to Volta: nvidia-580xx-dkms or nvidia-580xx-open-dkms
+    # (re)installed since setup took the place of the EAC 580xx module
+    # (NVIDIA-MODULE). The module comes back and replaces it in the same
+    # transaction, as in setup, after the same consent for the kernels that
+    # lose their NVIDIA driver. Only the 580xx module is handled here: for
+    # other GPUs update keeps what is installed.
     detect_gpu
     if [ "$GPU_EAC_MODULE" = "$NVIDIA_580XX_EAC_MODULE" ]; then
         if ! pkg_installed "$NVIDIA_580XX_EAC_MODULE"; then
@@ -86,8 +100,14 @@ cmd_update() {
             modules+=("$NVIDIA_580XX_EAC_MODULE")
         fi
         if nvidia_580xx_dkms_replaced; then
-            info "Replaced in the same transaction: nvidia-580xx-dkms (conflicts with $NVIDIA_580XX_EAC_MODULE). Pacman asks \"Remove ...? [y/N]\": answer y. Answering n cancels the whole transaction; nothing changes."
-            ignore=(--ignore nvidia-580xx-dkms)
+            for p in $(nvidia_580xx_dkms_pkgs); do
+                info "Replaced in the same transaction: $p (conflicts with $NVIDIA_580XX_EAC_MODULE). Pacman asks \"Remove ...? [y/N]\": answer y. Answering n cancels the whole transaction; nothing changes."
+                ignore+=(--ignore "$p")
+            done
+            nvidia_kernels_consent update "$GPU_KERNELS_WITHOUT_NVIDIA" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+                return "$rc"
+            fi
         fi
     else
         GPU_EAC_MODULE=""

@@ -10,6 +10,8 @@
 #   root     could not be verified without root
 #   warn     works, but needs attention (e.g. a DKMS module missing in the EAC boot)
 #   change   setup will change this (or asks you to change it in the firmware)
+#   consent  setup (and update) stop before changing anything unless you agree
+#            (asked in a terminal, or --accept-kernels-without-nvidia)
 #   blocker  setup refuses to run on this machine
 #
 # Exit codes of `check`: 0 ready (or already set up), 10 ready with changes,
@@ -22,7 +24,7 @@ add_finding() {
     # add_finding <level> <area> <id> <message> [hint]
     local level=$1 area=$2 id=$3 message=$4 hint=${5:-}
     case "$level" in
-        ok|info|root|warn|change|blocker) ;;
+        ok|info|root|warn|change|consent|blocker) ;;
         *) die "internal: bad finding level '$level' ($id)" ;;
     esac
     message=${message//$'\t'/ }
@@ -82,6 +84,7 @@ _level_tag() {
         root) _c '1;35' '[ROOT]' ;;
         warn) _c '1;33' '[WARN]' ;;
         change) _c '1;36' '[CHNG]' ;;
+        consent) _c '1;31' '[ASK!]' ;;
         blocker) _c '1;31' '[STOP]' ;;
     esac
 }
@@ -136,6 +139,9 @@ render_human() {
         ready)
             printf '%s\n' "$(_c '1;32' 'Verdict: ready.')" ;;
     esac
+    if [ "$(count_level consent)" -gt 0 ]; then
+        printf '%s\n' "setup stops for your consent before changing anything; see [ASK!] above."
+    fi
     if [ "$(count_level root)" -gt 0 ]; then
         printf '%s\n' "Some checks need root ([ROOT]). For a complete report: sudo eac-arch check"
     fi

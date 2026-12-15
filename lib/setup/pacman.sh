@@ -378,18 +378,29 @@ pins_explain() {
 }
 
 nvidia_580xx_dkms_replaced() {
-    # rc 0 when the transaction must replace nvidia-580xx-dkms: the machine
-    # needs the EAC 580xx module, which conflicts with it (NVIDIA-MODULE).
+    # rc 0 when the transaction must replace nvidia-580xx-dkms or
+    # nvidia-580xx-open-dkms with the EAC 580xx module (Maxwell to Volta):
+    # they conflict on NVIDIA-MODULE.
     if [ "${GPU_EAC_MODULE:-}" != "$NVIDIA_580XX_EAC_MODULE" ]; then
         return 1
     fi
-    pkg_installed nvidia-580xx-dkms
+    [ -n "$(nvidia_580xx_dkms_pkgs)" ]
+}
+
+nvidia_580xx_on_turing() {
+    # rc 0 when a 580xx DKMS package drives a Turing or newer GPU: the EAC
+    # module for it (linux-cachyos-eac-nvidia-open) conflicts with it and
+    # needs the current nvidia-utils, so the 580xx branch is replaced.
+    if [ "${GPU_EAC_MODULE:-}" != "$NVIDIA_OPEN_EAC_MODULE" ]; then
+        return 1
+    fi
+    [ -n "$(nvidia_580xx_dkms_pkgs)" ]
 }
 
 setup_package_list() {
     # Fills SETUP_PACKAGES (EAC packages, Arch tools, NVIDIA replacements)
     # and SETUP_REPLACED (installed NVIDIA packages they replace).
-    local k p
+    local k p pair
     SETUP_PACKAGES=(linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools)
     SETUP_REPLACED=()
     if [ -n "${GPU_EAC_MODULE:-}" ]; then
@@ -403,26 +414,39 @@ setup_package_list() {
     if [ "${R8125_IN_USE:-0}" -eq 1 ]; then
         SETUP_PACKAGES+=("$R8125_EAC_MODULE")
     fi
-    # Maxwell to Volta: nvidia-580xx-dkms conflicts with the EAC 580xx module
-    # (NVIDIA-MODULE). There is no precompiled 580xx module for the Arch
-    # kernels; nvidia-580xx-utils stays (both pin the same version, see
-    # pins_check_nvidia_580xx).
+    # Maxwell to Volta: nvidia-580xx-dkms and nvidia-580xx-open-dkms conflict
+    # with the EAC 580xx module (NVIDIA-MODULE). There is no precompiled
+    # 580xx module for the Arch kernels; nvidia-580xx-utils stays (both pin
+    # the same version, see pins_check_nvidia_580xx).
     if nvidia_580xx_dkms_replaced; then
-        SETUP_REPLACED+=(nvidia-580xx-dkms)
+        mapfile -t -O "${#SETUP_REPLACED[@]}" SETUP_REPLACED < <(nvidia_580xx_dkms_pkgs)
     fi
-    # The EAC NVIDIA module conflicts with nvidia-open-dkms (NVIDIA-MODULE);
-    # Turing and newer also need the open modules instead of the closed ones.
-    # Replace them with precompiled open modules for linux / linux-lts.
+    # The EAC NVIDIA module conflicts with nvidia-open-dkms and the 580xx
+    # DKMS packages (NVIDIA-MODULE); Turing and newer also need the open
+    # modules instead of the closed ones. Replace them with precompiled open
+    # modules for linux / linux-lts.
     if [ "${GPU_NVIDIA_GEN:-}" != turing+ ]; then
         return 0
     fi
-    for p in nvidia-open-dkms nvidia-dkms nvidia nvidia-lts; do
+    for p in nvidia-open-dkms nvidia-580xx-dkms nvidia-580xx-open-dkms nvidia-dkms nvidia nvidia-lts; do
         if pkg_installed "$p"; then
             SETUP_REPLACED+=("$p")
         fi
     done
     if [ "${#SETUP_REPLACED[@]}" -eq 0 ]; then
         return 0
+    fi
+    # 580xx on Turing: linux-cachyos-eac-nvidia-open pins the current
+    # nvidia-utils, which conflicts with nvidia-580xx-utils. Swap every
+    # installed 580xx user-space package for its counterpart, so 32-bit and
+    # OpenCL libraries match the new driver too.
+    if nvidia_580xx_on_turing; then
+        for pair in $NVIDIA_580XX_USERSPACE; do
+            if pkg_installed "${pair%%:*}"; then
+                SETUP_REPLACED+=("${pair%%:*}")
+                SETUP_PACKAGES+=("${pair#*:}")
+            fi
+        done
     fi
     for k in $(pkg_kernels); do
         case "$k" in
@@ -447,10 +471,11 @@ setup_packages() {
     local -a ignore=()
     setup_package_list
     # Undo removes only packages this step added; replaced NVIDIA packages
-    # need a manual swap back, so they are left out.
+    # need a manual swap back, so their replacements are left out.
     for p in "${SETUP_PACKAGES[@]}"; do
         case "$p" in
             nvidia-open|nvidia-open-lts) continue ;;
+            nvidia-utils|lib32-nvidia-utils|opencl-nvidia|lib32-opencl-nvidia|nvidia-settings|libxnvctrl) continue ;;
         esac
         if ! pkg_installed "$p"; then
             new="$new $p"

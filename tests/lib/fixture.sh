@@ -292,3 +292,13 @@ fx_eac_nvidia_580xx_repo() {
     # the EAC 580xx module.
     fx_syncdb cachyos linux-cachyos-eac-nvidia-580xx 7.3.7-3 "linux-cachyos-eac=7.3.7-3" "nvidia-580xx-utils=$1" libglvnd
 }
+
+fx_nvidia_turing_desktop() {
+    # fx_nvidia_turing_desktop: the 580xx desktop with a Turing GPU (RTX 2070,
+    # 10de:1f02) instead of the Pascal one; [extra] has the nvidia-utils that
+    # linux-cachyos-eac-nvidia-open pins.
+    fx_nvidia_580xx_desktop
+    rm -rf "$FX_ROOT/sys/bus/pci/devices/0000:01:00.0"
+    fx_pci 0000:01:00.0 0x030000 0x10de 0x1f02
+    fx_syncdb extra nvidia-utils 620.85.02-1
+}

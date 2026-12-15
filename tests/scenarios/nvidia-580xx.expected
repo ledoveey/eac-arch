@@ -9,7 +9,7 @@ ok	platform	tpm.sha256
 ok	platform	iommu.on
 warn	gpu	nvidia.legacy
 change	gpu	nvidia.580xx-dkms
-warn	gpu	nvidia.no-precompiled.linux
+consent	gpu	nvidia.kernels-without-nvidia
 info	gpu	fix.fortnite-nvidia
 info	crypto	luks.none
 ok	boot	esp.boot

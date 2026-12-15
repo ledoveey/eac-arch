@@ -122,6 +122,17 @@ run_setup() {
     printf '%s' "$rc"
 }
 
+run_setup_args() {
+    # run_setup_args <dir> <stdin text> [setup args...]: like run_setup, with
+    # the arguments after "setup". INTERACTIVE=1 simulates a terminal.
+    local dir=$1 input=$2 rc=0
+    shift 2
+    printf '%s\n' "$input" | EAC_ARCH_SYSROOT="$dir/root" EAC_ARCH_FIXTURES="$dir/cmd" \
+        EAC_ARCH_UID="$(cat "$dir/uid")" EAC_ARCH_CMD_LOG="$dir/commands" NO_COLOR=1 \
+        EAC_ARCH_INTERACTIVE="${INTERACTIVE:-}" "$bin" setup "$@" > "$dir/log" 2>&1 || rc=$?
+    printf '%s' "$rc"
+}
+
 snapshot() {
     # snapshot <dir>: every path, mode and file content below the fake root.
     (cd "$1/root" && find . -printf '%p %m\n' | sort && find . -type f -exec sha256sum {} + | sort)
@@ -1240,8 +1251,9 @@ nv580_pkg_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore
 d="$tmp/nv580"
 before=$fail
 build "$d" nvidia-580xx nv580_fstab
-rc=$(run_setup "$d" setup)
+rc=$(run_setup_args "$d" setup --accept-kernels-without-nvidia)
 check_eq "nv580: rc" 0 "$rc"
+check_true "nv580: consent given by the flag" grep -q 'Accepted with --accept-kernels-without-nvidia' "$d/log"
 check_true "nv580: module in the package transaction" grep -qxF "$nv580_pkg_line" "$d/commands"
 check_true "nv580: module found in the fresh databases" grep -q 'NVIDIA 580xx: linux-cachyos-eac-nvidia-580xx 7.3.7-3 found in \[cachyos\]' "$d/log"
 check_true "nv580: pin checked against the installed utils" grep -q 'linux-cachyos-eac-nvidia-580xx needs nvidia-580xx-utils=580.196.07, installed 580.196.07-1' "$d/log"
@@ -1251,7 +1263,7 @@ check_true "nv580: plan names the replaced package" grep -q 'replacing nvidia-58
 check_true "nv580: plan explains the 580xx replacement" grep -q 'NVIDIA 580xx: linux-cachyos-eac-nvidia-580xx replaces nvidia-580xx-dkms' "$d/log"
 check_true "nv580: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-580xx-dkms' "$d/log"
 check_true "nv580: check line in the plan" grep -q 'nvidia-580xx-dkms conflicts with the EAC NVIDIA module (NVIDIA-MODULE)' "$d/log"
-check_true "nv580: warns that linux loses the NVIDIA module" grep -q 'No precompiled NVIDIA 580xx module for linux; it would boot without the NVIDIA driver' "$d/log"
+check_true "nv580: names linux as losing the NVIDIA driver" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux$' "$d/log"
 check_true "nv580: no precompiled replacement" test -z "$(grep -e '-Syu' "$d/commands" | grep -w -e nvidia-open -e nvidia-open-lts || true)"
 show_log_on_fail "$before" "$d"
 
@@ -1264,6 +1276,9 @@ check_eq "nv580 dry-run: rc" 0 "$rc"
 check_true "nv580 dry-run: plan names the replaced package" grep -q 'replacing nvidia-580xx-dkms in the same transaction (pacman asks; answer y)' "$d/log"
 check_true "nv580 dry-run: transaction ignores the replaced package" grep -qF "[dry-run] $nv580_pkg_line" "$d/log"
 check_true "nv580 dry-run: no package transaction run" test -z "$(grep -e '-Syu' "$d/commands" 2>/dev/null || true)"
+check_true "nv580 dry-run: names linux as losing the NVIDIA driver" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux$' "$d/log"
+check_true "nv580 dry-run: says consent would be required" grep -q 'Dry run: consent would be required' "$d/log"
+check_true "nv580 dry-run: names the flag" grep -q 'unless you pass --accept-kernels-without-nvidia' "$d/log"
 show_log_on_fail "$before" "$d"
 
 # The fresh databases have no EAC 580xx module: stop before installing anything.
@@ -1275,7 +1290,7 @@ nv580_module_gone() {
 d="$tmp/nv580-gone"
 before=$fail
 build "$d" nvidia-580xx nv580_module_gone
-rc=$(run_setup "$d" setup)
+rc=$(run_setup_args "$d" setup --accept-kernels-without-nvidia)
 check_eq "nv580 gone: rc" 21 "$rc"
 check_true "nv580 gone: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
 check_true "nv580 gone: no boot entry" test ! -e "$d/root/boot/loader/entries/cachyos-eac.conf"
@@ -1293,7 +1308,7 @@ nv580_utils_newer() {
 d="$tmp/nv580-utils"
 before=$fail
 build "$d" nvidia-580xx nv580_utils_newer
-rc=$(run_setup "$d" setup)
+rc=$(run_setup_args "$d" setup --accept-kernels-without-nvidia)
 check_eq "nv580 utils: rc" 21 "$rc"
 check_true "nv580 utils: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
 check_true "nv580 utils: names the mismatch" grep -q 'needs nvidia-580xx-utils=580.205.01, but 580.196.07-1 is installed' "$d/log"
@@ -1310,7 +1325,7 @@ nv580_extra_ahead() {
 d="$tmp/nv580-extra"
 before=$fail
 build "$d" nvidia-580xx nv580_extra_ahead
-rc=$(run_setup "$d" setup)
+rc=$(run_setup_args "$d" setup --accept-kernels-without-nvidia)
 check_eq "nv580 extra ahead: rc" 21 "$rc"
 check_true "nv580 extra ahead: no package transaction" test -z "$(grep -e '-Syu' "$d/commands" || true)"
 check_true "nv580 extra ahead: names the versions" grep -q 'needs nvidia-580xx-utils=580.196.07, but \[extra\] has 580.205.01-1' "$d/log"
@@ -1372,7 +1387,7 @@ rc=$(run_cmd "$d" --dry-run update)
 check_eq "update nv580 dkms dry-run: rc" 0 "$rc"
 check_true "update nv580 dkms dry-run: shows the replacement" grep -qF "[dry-run] $nv580_up_line" "$d/log"
 check_true "update nv580 dkms dry-run: runs nothing" test ! -e "$d/commands"
-rc=$(run_cmd "$d" update)
+rc=$(run_cmd "$d" update --accept-kernels-without-nvidia)
 check_eq "update nv580 dkms: rc" 0 "$rc"
 check_eq "update nv580 dkms: module replaces dkms in one transaction" "$nv580_up_line" "$(cat "$d/commands" 2>/dev/null)"
 check_true "update nv580 dkms: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-580xx-dkms' "$d/log"
@@ -1388,7 +1403,7 @@ nv580_dkms_again_gone() {
 d="$tmp/up-nv580-dkms-gone"
 before=$fail
 build "$d" laptop-sdboot-hybrid nv580_dkms_again_gone
-rc=$(run_cmd "$d" update)
+rc=$(run_cmd "$d" update --accept-kernels-without-nvidia)
 check_eq "update nv580 dkms gone: rc" 21 "$rc"
 check_true "update nv580 dkms gone: no transaction" test ! -e "$d/commands"
 show_log_on_fail "$before" "$d"
@@ -1521,6 +1536,222 @@ cp "$d/root/etc/pacman.conf" "$tmp/ignore-none.orig"
 rc=$(run_cmd "$d" update)
 check_eq "ignore none: rc" 0 "$rc"
 check_true "ignore none: pacman.conf unchanged" cmp -s "$tmp/ignore-none.orig" "$d/root/etc/pacman.conf"
+show_log_on_fail "$before" "$d"
+
+# --- 27. Consent: kernels that lose their NVIDIA driver -----------------------------
+ACCEPT=--accept-kernels-without-nvidia
+run_cmd_in() {
+    # run_cmd_in <dir> <stdin text> <command> [args...]: like run_cmd, with
+    # input. INTERACTIVE=1 simulates a terminal.
+    local dir=$1 input=$2 rc=0
+    shift 2
+    printf '%s\n' "$input" | EAC_ARCH_SYSROOT="$dir/root" EAC_ARCH_FIXTURES="$dir/cmd" \
+        EAC_ARCH_UID="$(cat "$dir/uid")" EAC_ARCH_CMD_LOG="$dir/commands" NO_COLOR=1 \
+        EAC_ARCH_INTERACTIVE="${INTERACTIVE:-}" "$bin" "$@" > "$dir/log" 2>&1 || rc=$?
+    printf '%s' "$rc"
+}
+unchanged() {
+    # unchanged <description> <dir> <snapshot before>: nothing was changed.
+    snapshot "$2" > "$3.after"
+    check_true "$1: fake root unchanged" cmp -s "$3" "$3.after"
+    check_true "$1: no command run" test ! -e "$2/commands"
+}
+
+# Setup, no terminal, no flag: stop before changing anything (exit code 7).
+d="$tmp/consent-batch"
+before=$fail
+build "$d" nvidia-580xx nv580_fstab
+snapshot "$d" > "$tmp/consent-batch.before"
+rc=$(run_setup "$d" setup)
+check_eq "consent batch: rc" 7 "$rc"
+unchanged "consent batch" "$d" "$tmp/consent-batch.before"
+check_true "consent batch: names linux" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux$' "$d/log"
+check_true "consent batch: says why it stops" grep -q 'setup needs your consent for this and there is no terminal to ask; nothing was changed' "$d/log"
+check_true "consent batch: names the flag" grep -qF "sudo eac-arch setup $ACCEPT" "$d/log"
+check_true "consent batch: never asked for phase 1" test -z "$(grep 'Run phase 1 now' "$d/log" || true)"
+show_log_on_fail "$before" "$d"
+
+# Both Arch kernels are named (no precompiled 580xx module for either).
+d="$tmp/consent-lts"
+before=$fail
+build "$d" nvidia-580xx-lts nv580_fstab
+rc=$(run_setup "$d" setup)
+check_eq "consent lts: rc" 7 "$rc"
+check_true "consent lts: names both kernels" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux, linux-lts$' "$d/log"
+check_true "consent lts: no command run" test ! -e "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# Terminal, answer no (the default): declined, nothing changed.
+d="$tmp/consent-no"
+before=$fail
+build "$d" nvidia-580xx nv580_fstab
+snapshot "$d" > "$tmp/consent-no.before"
+rc=$(INTERACTIVE=1 run_setup_args "$d" "")
+check_eq "consent no (empty answer): rc" 4 "$rc"
+rc=$(INTERACTIVE=1 run_setup_args "$d" no)
+check_eq "consent no: rc" 4 "$rc"
+unchanged "consent no" "$d" "$tmp/consent-no.before"
+check_true "consent no: asks, naming the kernel" grep -qF "Leave linux without the NVIDIA driver? [type 'accept' to continue]" "$d/log"
+check_true "consent no: says nothing changed" grep -q 'Nothing was changed' "$d/log"
+check_true "consent no: never asked for phase 1" test -z "$(grep 'Run phase 1 now' "$d/log" || true)"
+show_log_on_fail "$before" "$d"
+
+# Terminal, consent given, phase 1 declined: still nothing changed.
+d="$tmp/consent-yes-decline"
+before=$fail
+build "$d" nvidia-580xx nv580_fstab
+snapshot "$d" > "$tmp/consent-yes-decline.before"
+rc=$(INTERACTIVE=1 run_setup_args "$d" $'accept\nno')
+check_eq "consent yes, phase 1 no: rc" 4 "$rc"
+unchanged "consent yes, phase 1 no" "$d" "$tmp/consent-yes-decline.before"
+show_log_on_fail "$before" "$d"
+
+# Terminal, consent given: phase 1 runs and replaces nvidia-580xx-dkms.
+d="$tmp/consent-yes"
+before=$fail
+build "$d" nvidia-580xx nv580_fstab
+rc=$(INTERACTIVE=1 run_setup_args "$d" $'accept\nsetup')
+check_eq "consent yes: rc" 0 "$rc"
+check_true "consent yes: module replaces dkms in the transaction" grep -qxF "$nv580_pkg_line" "$d/commands"
+check_true "consent yes: asked" grep -qF "Leave linux without the NVIDIA driver?" "$d/log"
+show_log_on_fail "$before" "$d"
+
+# The flag needs no terminal; in a terminal it skips the question too.
+d="$tmp/consent-flag-tty"
+before=$fail
+build "$d" nvidia-580xx nv580_fstab
+rc=$(INTERACTIVE=1 run_setup_args "$d" setup "$ACCEPT")
+check_eq "consent flag in a terminal: rc" 0 "$rc"
+check_true "consent flag in a terminal: not asked" test -z "$(grep 'Leave linux without' "$d/log" || true)"
+check_true "consent flag in a terminal: transaction" grep -qxF "$nv580_pkg_line" "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# Dry run with the flag: accepted, no "would be required".
+d="$tmp/consent-dry-flag"
+before=$fail
+build "$d" nvidia-580xx nv580_fstab
+rc=$(run_setup_args "$d" "" --dry-run "$ACCEPT")
+check_eq "consent dry-run flag: rc" 0 "$rc"
+check_true "consent dry-run flag: accepted" grep -q "Accepted with $ACCEPT" "$d/log"
+check_true "consent dry-run flag: not 'would be required'" test -z "$(grep 'consent would be required' "$d/log" || true)"
+check_true "consent dry-run flag: no package transaction run" test -z "$(grep -e '-Syu' "$d/commands" 2>/dev/null || true)"
+show_log_on_fail "$before" "$d"
+
+# nvidia-580xx-open-dkms on Maxwell to Volta: replaced like nvidia-580xx-dkms,
+# with the same consent.
+nv580_open_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-580xx-open-dkms linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-580xx"
+d="$tmp/nv580-open"
+before=$fail
+build "$d" nvidia-580xx-open-dkms nv580_fstab
+rc=$(run_setup "$d" setup)
+check_eq "nv580 open-dkms batch: rc" 7 "$rc"
+check_true "nv580 open-dkms batch: no command run" test ! -e "$d/commands"
+rc=$(run_setup_args "$d" setup "$ACCEPT")
+check_eq "nv580 open-dkms: rc" 0 "$rc"
+check_true "nv580 open-dkms: module replaces it in the transaction" grep -qxF "$nv580_open_line" "$d/commands"
+check_true "nv580 open-dkms: plan names the replaced package" grep -q 'replacing nvidia-580xx-open-dkms in the same transaction (pacman asks; answer y)' "$d/log"
+check_true "nv580 open-dkms: plan explains it" grep -q 'NVIDIA 580xx: linux-cachyos-eac-nvidia-580xx replaces nvidia-580xx-open-dkms' "$d/log"
+check_true "nv580 open-dkms: check line in the plan" grep -q 'nvidia-580xx-open-dkms conflicts with the EAC NVIDIA module (NVIDIA-MODULE)' "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Turing with nvidia-580xx-dkms (and linux-zen): replaced like
+# nvidia-open-dkms, with the 580xx user space; linux-zen needs consent.
+tu580_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-580xx-dkms --ignore nvidia-580xx-utils --ignore lib32-nvidia-580xx-utils linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open nvidia-utils lib32-nvidia-utils nvidia-open"
+d="$tmp/tu580"
+before=$fail
+build "$d" turing-580xx-dkms r8125_fstab
+snapshot "$d" > "$tmp/tu580.before"
+rc=$(run_setup "$d" setup)
+check_eq "turing 580xx batch: rc" 7 "$rc"
+unchanged "turing 580xx batch" "$d" "$tmp/tu580.before"
+check_true "turing 580xx batch: names linux-zen only" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux-zen$' "$d/log"
+check_true "turing 580xx batch: no untested warning" test -z "$(grep -i 'untested' "$d/log" || true)"
+rc=$(INTERACTIVE=1 run_setup_args "$d" $'accept\nsetup')
+check_eq "turing 580xx: rc" 0 "$rc"
+check_true "turing 580xx: replaced in one transaction" grep -qxF "$tu580_line" "$d/commands"
+check_true "turing 580xx: plan names the replaced packages" grep -q 'replacing nvidia-580xx-dkms nvidia-580xx-utils lib32-nvidia-580xx-utils in the same transaction (pacman asks; answer y)' "$d/log"
+check_true "turing 580xx: plan explains the branch switch" grep -q 'NVIDIA 580xx on Turing or newer: linux-cachyos-eac-nvidia-open is built for the current' "$d/log"
+check_true "turing 580xx: nvidia-utils pin checked" grep -q 'linux-cachyos-eac-nvidia-open needs nvidia-utils=620.85.02, \[extra\] has 620.85.02-1' "$d/log"
+check_true "turing 580xx: no 580xx module" test -z "$(grep -e '-Syu' "$d/commands" | grep -e 'eac-nvidia-580xx' || true)"
+check_eq "turing 580xx: undo removes only the EAC packages, not the new user space" \
+    'pacman\ -Rns\ linux-cachyos-eac\ systemd-boot-cachyos-signed\ cachyos-eac-signing-key\ sbctl\ sbsigntools\ tpm2-tools\ linux-cachyos-eac-nvidia-open' \
+    "$(grep -P '\trun\tpacman\\ -Rns' "$d/root/var/lib/eac-arch/journal" | cut -f4)"
+show_log_on_fail "$before" "$d"
+
+# Turing with nvidia-580xx-open-dkms, only linux: replaced, no consent needed.
+tu580o_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-580xx-open-dkms --ignore nvidia-580xx-utils linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open nvidia-utils nvidia-open"
+d="$tmp/tu580-open"
+before=$fail
+build "$d" turing-580xx-open-dkms r8125_fstab
+rc=$(run_setup "$d" setup)
+check_eq "turing 580xx open-dkms: rc" 0 "$rc"
+check_true "turing 580xx open-dkms: replaced in one transaction" grep -qxF "$tu580o_line" "$d/commands"
+check_true "turing 580xx open-dkms: no consent asked" test -z "$(grep -e 'ASK!' -e 'Leave ' "$d/log" || true)"
+show_log_on_fail "$before" "$d"
+
+# Turing with nvidia-open-dkms and linux-zen: the same consent rule.
+tuzen_line="pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-open-dkms linux-cachyos-eac systemd-boot-cachyos-signed cachyos-eac-signing-key sbctl sbsigntools tpm2-tools linux-cachyos-eac-nvidia-open nvidia-open"
+d="$tmp/tu-zen"
+before=$fail
+build "$d" turing-open-dkms-zen r8125_fstab
+rc=$(run_setup "$d" setup)
+check_eq "turing open-dkms zen batch: rc" 7 "$rc"
+check_true "turing open-dkms zen batch: no command run" test ! -e "$d/commands"
+check_true "turing open-dkms zen batch: names linux-zen" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux-zen$' "$d/log"
+rc=$(run_setup "$d" "" --dry-run)
+check_eq "turing open-dkms zen dry-run: rc" 0 "$rc"
+check_true "turing open-dkms zen dry-run: says consent would be required" grep -q 'Dry run: consent would be required' "$d/log"
+rc=$(run_setup_args "$d" setup "$ACCEPT")
+check_eq "turing open-dkms zen: rc" 0 "$rc"
+check_true "turing open-dkms zen: replaced in one transaction" grep -qxF "$tuzen_line" "$d/commands"
+show_log_on_fail "$before" "$d"
+
+# Update: nvidia-580xx-dkms installed again. No terminal, no flag: stop.
+d="$tmp/up-consent-batch"
+before=$fail
+build "$d" laptop-sdboot-hybrid nv580_dkms_again
+snapshot "$d" > "$tmp/up-consent-batch.before"
+rc=$(run_cmd "$d" update)
+check_eq "update consent batch: rc" 7 "$rc"
+unchanged "update consent batch" "$d" "$tmp/up-consent-batch.before"
+check_true "update consent batch: names linux" grep -q '\[ASK!\] These kernels lose their NVIDIA driver: linux$' "$d/log"
+check_true "update consent batch: names the flag" grep -qF "sudo eac-arch update $ACCEPT" "$d/log"
+rc=$(run_cmd "$d" --dry-run update)
+check_eq "update consent dry-run: rc" 0 "$rc"
+check_true "update consent dry-run: says consent would be required" grep -q 'Dry run: consent would be required' "$d/log"
+check_true "update consent dry-run: shows the replacement" grep -qF "[dry-run] $nv580_up_line" "$d/log"
+show_log_on_fail "$before" "$d"
+
+# Update in a terminal: no declines, accept runs the transaction.
+d="$tmp/up-consent-tty"
+before=$fail
+build "$d" laptop-sdboot-hybrid nv580_dkms_again
+snapshot "$d" > "$tmp/up-consent-tty.before"
+rc=$(INTERACTIVE=1 run_cmd_in "$d" no update)
+check_eq "update consent no: rc" 4 "$rc"
+unchanged "update consent no" "$d" "$tmp/up-consent-tty.before"
+check_true "update consent no: asks, naming the kernel" grep -qF "Leave linux without the NVIDIA driver? [type 'accept' to continue]" "$d/log"
+rc=$(INTERACTIVE=1 run_cmd_in "$d" accept update)
+check_eq "update consent yes: rc" 0 "$rc"
+check_eq "update consent yes: one transaction" "$nv580_up_line" "$(cat "$d/commands" 2>/dev/null)"
+show_log_on_fail "$before" "$d"
+
+# Update: nvidia-580xx-open-dkms installed again: replaced the same way.
+nv580_open_dkms_again() {
+    nv580_dkms_again
+    sed -i 's/^nvidia-580xx-dkms /nvidia-580xx-open-dkms /' "$FX_CMD/pacman_-Q.out"
+    printf 'nvidia-580xx-open-dkms\nnvidia-580xx-utils\n' | fx_cmd 0 pacman -Qqm
+}
+d="$tmp/up-nv580-open"
+before=$fail
+build "$d" laptop-sdboot-hybrid nv580_open_dkms_again
+rc=$(run_cmd "$d" update)
+check_eq "update nv580 open-dkms batch: rc" 7 "$rc"
+check_true "update nv580 open-dkms batch: no transaction" test ! -e "$d/commands"
+rc=$(run_cmd "$d" update "$ACCEPT")
+check_eq "update nv580 open-dkms: rc" 0 "$rc"
+check_eq "update nv580 open-dkms: module replaces it in one transaction" "pacman --config /etc/eac-arch/pacman.conf -Syu --needed --ignore nvidia-580xx-open-dkms linux-cachyos-eac-nvidia-580xx" "$(cat "$d/commands" 2>/dev/null)"
+check_true "update nv580 open-dkms: tells how to answer pacman" grep -q 'Replaced in the same transaction: nvidia-580xx-open-dkms' "$d/log"
 show_log_on_fail "$before" "$d"
 
 printf 'setup: %d passed, %d failed\n' "$pass" "$fail"

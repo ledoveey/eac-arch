@@ -146,6 +146,22 @@ eq "rc unsupported" 20 "$(verdict_rc)"
 t "has_finding" has_finding y
 f "has_finding missing" has_finding nope
 
+# consent: shown like a blocker, but setup is not refused
+FINDINGS=()
+EAC_ARCH_STATE=""
+add_finding change gpu nvidia.dkms "replaced"
+add_finding consent gpu nvidia.kernels-without-nvidia "These kernels lose their NVIDIA driver: linux-zen"
+eq "consent: verdict stays changes" changes "$(verdict)"
+eq "consent: rc stays 10" 10 "$(verdict_rc)"
+eq "consent: tag" "[ASK!]" "$(EAC_ARCH_COLOR=0 _level_tag consent)"
+t "consent: human report points at it" grep -q 'setup stops for your consent before changing anything' <<< "$(EAC_ARCH_COLOR=0 render_human gpu)"
+eq "consent: porcelain level" "consent	gpu	nvidia.kernels-without-nvidia" "$(render_porcelain | grep kernels-without)"
+
+# is_interactive: the test seam wins over the terminal check
+t "interactive: seam 1" env EAC_ARCH_INTERACTIVE=1 bash -c ". '$root/lib/common.sh'; is_interactive" < /dev/null
+f "interactive: seam 0" env EAC_ARCH_INTERACTIVE=0 bash -c ". '$root/lib/common.sh'; is_interactive"
+f "interactive: no terminal" env -u EAC_ARCH_INTERACTIVE bash -c ". '$root/lib/common.sh'; is_interactive" < /dev/null
+
 # setup: kernel command line
 eq "base cmdline drops BOOT_IMAGE, initrd and EAC options" "root=/dev/sda2 rw quiet" \
     "$(base_cmdline "BOOT_IMAGE=/vmlinuz-linux root=/dev/sda2 initrd=/amd-ucode.img rw lockdown=none quiet module.sig_enforce=0")"

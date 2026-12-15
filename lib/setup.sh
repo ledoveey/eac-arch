@@ -20,6 +20,8 @@
 #
 # Exit codes: 0 done (this run), 1 error, 2 usage, 4 declined,
 # 5 verification failed, 6 waiting for you (firmware visit or reboot),
+# 7 consent needed: kernels would lose their NVIDIA driver and there is no
+# terminal to ask (pass --accept-kernels-without-nvidia; nothing changed),
 # 20 unsupported machine, 21 waiting for CachyOS (version pins do not match,
 # or a module the machine needs, linux-cachyos-eac-zfs, -r8125 or
 # -nvidia-580xx, is missing from [cachyos] or does not fit; nothing was
@@ -42,7 +44,7 @@
 
 setup_usage() {
     cat <<'EOF'
-Usage: eac-arch [--dry-run] setup
+Usage: eac-arch [--dry-run] setup [--accept-kernels-without-nvidia]
 
 Migrates to the EAC boot in three runs; each run continues where the last
 one stopped. Needs root, except with --dry-run.
@@ -57,8 +59,16 @@ one stopped. Needs root, except with --dry-run.
 
 Each run asks once, then runs. Journal and backups: /var/lib/eac-arch.
 
+  --accept-kernels-without-nvidia
+            Agree in advance that kernels without a precompiled NVIDIA
+            module (for example linux-zen, or every Arch kernel on a 580xx
+            GPU) boot without the NVIDIA driver once the NVIDIA DKMS package
+            is replaced. Without it, setup asks; with no terminal, it stops
+            (exit code 7) before changing anything.
+
 Exit codes: 0 done, 4 declined, 5 verification failed, 6 waiting for you
-(firmware visit or reboot), 20 unsupported, 21 waiting for CachyOS to rebuild
+(firmware visit or reboot), 7 consent needed (no terminal to ask, see
+--accept-kernels-without-nvidia), 20 unsupported, 21 waiting for CachyOS to rebuild
 against the current Arch packages, or to provide a module this machine needs
 (linux-cachyos-eac-zfs, linux-cachyos-eac-r8125,
 linux-cachyos-eac-nvidia-580xx); nothing is installed.
@@ -93,7 +103,7 @@ setup_show_plan() {
         rest=${rest#*$'\t'}
         message=${rest%%$'\t'*}
         case "$level" in
-            change|warn) printf '  %s %s\n' "$(_level_tag "$level")" "$message" ;;
+            change|warn|consent) printf '  %s %s\n' "$(_level_tag "$level")" "$message" ;;
         esac
     done
     cat <<EOF
@@ -119,9 +129,14 @@ EOF
         printf '     replacing %s in the same transaction (pacman asks; answer y)\n' "${SETUP_REPLACED[*]}"
     fi
     if nvidia_580xx_dkms_replaced; then
-        printf '     NVIDIA 580xx: %s replaces nvidia-580xx-dkms (they conflict), in the\n' "$NVIDIA_580XX_EAC_MODULE"
+        printf '     NVIDIA 580xx: %s replaces %s (they conflict), in the\n' "$NVIDIA_580XX_EAC_MODULE" "$(nvidia_580xx_dkms_pkgs | tr '\n' ' ' | sed 's/ $//')"
         printf '     same transaction; nvidia-580xx-utils stays. No precompiled 580xx module exists\n'
         printf '     for your other kernels: they boot without the NVIDIA driver afterwards.\n'
+    fi
+    if nvidia_580xx_on_turing; then
+        printf '     NVIDIA 580xx on Turing or newer: %s is built for the current\n' "$NVIDIA_OPEN_EAC_MODULE"
+        printf '     driver (nvidia-utils), not for 580xx. %s and the installed 580xx\n' "$(nvidia_580xx_dkms_pkgs | tr '\n' ' ' | sed 's/ $//')"
+        printf '     user-space packages are replaced in the same transaction.\n'
     fi
     if [ "$ZFS_IN_USE" -eq 1 ]; then
         printf '     ZFS: %s is included because ZFS is in use.\n' "$ZFS_EAC_MODULE"
@@ -210,11 +225,48 @@ setup_refuse_blockers() {
     fi
 }
 
+# --accept-kernels-without-nvidia (setup, update)
+EAC_ARCH_ACCEPT_NO_NVIDIA=0
+
+nvidia_kernels_consent() {
+    # nvidia_kernels_consent <command> <kernels, space separated>: consent
+    # for kernels that lose their NVIDIA driver when the transaction replaces
+    # the NVIDIA DKMS package. Returns 0 to go on, 4 when declined, 7 when no
+    # one can be asked and the flag is missing. Changes nothing.
+    local cmd=$1 kernels=$2 list
+    if [ -z "$kernels" ]; then
+        return 0
+    fi
+    list=${kernels// /, }
+    printf '\n%s These kernels lose their NVIDIA driver: %s\n' "$(_level_tag consent)" "$list"
+    printf '       No precompiled NVIDIA module exists for them once the NVIDIA DKMS package is\n'
+    printf '       replaced: they still boot, but without the NVIDIA driver (no NVIDIA graphics).\n'
+    if [ "$EAC_ARCH_ACCEPT_NO_NVIDIA" -eq 1 ]; then
+        info "Accepted with $NVIDIA_ACCEPT_FLAG"
+        return 0
+    fi
+    if [ "$EAC_ARCH_DRY_RUN" -eq 1 ]; then
+        msg "Dry run: consent would be required. The real run asks; without a terminal it stops"
+        msg "(exit code 7) unless you pass $NVIDIA_ACCEPT_FLAG."
+        return 0
+    fi
+    if ! is_interactive; then
+        err "$cmd needs your consent for this and there is no terminal to ask; nothing was changed."
+        msg "Run it in a terminal, or agree in advance: sudo eac-arch $cmd $NVIDIA_ACCEPT_FLAG"
+        return 7
+    fi
+    if ! confirm "Leave $list without the NVIDIA driver?" accept; then
+        msg "Nothing was changed."
+        return 4
+    fi
+}
+
 cmd_setup() {
     local phase
     while [ $# -gt 0 ]; do
         case "$1" in
             -n|--dry-run) EAC_ARCH_DRY_RUN=1 ;;
+            --accept-kernels-without-nvidia) EAC_ARCH_ACCEPT_NO_NVIDIA=1 ;;
             -h|--help) setup_usage; return 0 ;;
             *) err "setup: unknown argument: $1"; setup_usage >&2; return 2 ;;
         esac
@@ -259,6 +311,10 @@ setup_phase1() {
     setup_bootloader_preflight
 
     setup_show_plan
+    nvidia_kernels_consent setup "${GPU_KERNELS_WITHOUT_NVIDIA:-}" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        return "$rc"
+    fi
     printf '\nHave a backup and a USB stick with the Arch ISO ready before you continue.\n'
     if [ "$EAC_ARCH_DRY_RUN" -eq 0 ]; then
         if ! confirm "Run phase 1 now?" setup; then

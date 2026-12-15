@@ -76,6 +76,16 @@ confirm() {
     return 1
 }
 
+is_interactive() {
+    # True when a person can answer: stdin is a terminal. Tests set
+    # EAC_ARCH_INTERACTIVE=1 or 0 instead.
+    case "${EAC_ARCH_INTERACTIVE:-}" in
+        1) return 0 ;;
+        0) return 1 ;;
+    esac
+    [ -t 0 ]
+}
+
 # --- Injection seams for tests -------------------------------------------
 
 # EAC_ARCH_SYSROOT: prefix for reading system files (/sys, /proc, /etc, the

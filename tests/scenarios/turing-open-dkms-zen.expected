@@ -1,0 +1,27 @@
+ok	system	os.arch
+ok	system	arch.x86_64
+ok	firmware	uefi.ok
+info	firmware	vendor
+info	firmware	quirk.none
+change	firmware	sb.setup-mode
+ok	platform	tpm.2
+ok	platform	tpm.sha256
+ok	platform	iommu.on
+ok	gpu	nvidia.turing
+change	gpu	nvidia.dkms
+consent	gpu	nvidia.kernels-without-nvidia
+info	gpu	fix.fortnite-nvidia
+info	crypto	luks.none
+ok	boot	esp.boot
+ok	boot	loader.systemd-boot
+info	boot	initramfs.hooks
+info	boot	initramfs.preset.linux
+ok	boot	esp.space
+ok	modules	dkms.none
+ok	modules	r8125.none
+ok	modules	zfs.none
+ok	packages	pin.systemd.ok
+ok	packages	pin.nvidia-utils.ok
+ok	packages	root.space
+verdict	changes
+rc	10

@@ -7,14 +7,69 @@
 #   linux-cachyos-eac-nvidia-open    Turing and newer (open kernel modules)
 #   linux-cachyos-eac-nvidia-580xx   Maxwell to Volta (legacy branch)
 # eac-setup picks it from the installed packages ("nvidia-580xx" or
-# "nvidia-open"). nvidia-open-dkms and nvidia-580xx-dkms conflict with it
-# (NVIDIA-MODULE); the precompiled nvidia-open / nvidia-open-lts do not.
+# "nvidia-open"). nvidia-open-dkms, nvidia-580xx-dkms and
+# nvidia-580xx-open-dkms conflict with it (NVIDIA-MODULE); the precompiled
+# nvidia-open / nvidia-open-lts do not.
+#
+# Replacing a DKMS package leaves every kernel without a precompiled module
+# without the NVIDIA driver: on Turing and newer all but linux and
+# linux-lts (nvidia-open, nvidia-open-lts), on Maxwell to Volta every Arch
+# kernel (no precompiled 580xx module exists for them). Those kernels are in
+# GPU_KERNELS_WITHOUT_NVIDIA; setup and update need consent for them
+# (nvidia_kernels_consent in setup.sh).
 
 GPU_NVIDIA=0
 GPU_NVIDIA_GEN=""     # turing+ | maxwell-volta | old
 GPU_NVIDIA_NAME=""
 GPU_EAC_MODULE=""     # package the EAC boot needs, if any
+GPU_KERNELS_WITHOUT_NVIDIA=""  # kernels that lose their NVIDIA module, space separated
 NVIDIA_580XX_EAC_MODULE=linux-cachyos-eac-nvidia-580xx
+NVIDIA_OPEN_EAC_MODULE=linux-cachyos-eac-nvidia-open
+NVIDIA_ACCEPT_FLAG=--accept-kernels-without-nvidia
+# DKMS packages of the 580xx branch. Both conflict with NVIDIA-MODULE
+# (cachyos.db 2026-12-07); nvidia-580xx-open-dkms also provides and conflicts
+# with nvidia-open and nvidia-open-dkms.
+NVIDIA_580XX_DKMS="nvidia-580xx-dkms nvidia-580xx-open-dkms"
+# 580xx user-space packages and their counterparts of the current branch,
+# which linux-cachyos-eac-nvidia-open needs (nvidia-utils=<pin>). Each 580xx
+# package conflicts with its counterpart.
+NVIDIA_580XX_USERSPACE="nvidia-580xx-utils:nvidia-utils lib32-nvidia-580xx-utils:lib32-nvidia-utils opencl-nvidia-580xx:opencl-nvidia lib32-opencl-nvidia-580xx:lib32-opencl-nvidia nvidia-580xx-settings:nvidia-settings libxnvctrl-580xx:libxnvctrl"
+
+nvidia_580xx_dkms_pkgs() {
+    # Installed 580xx DKMS packages, one per line.
+    local p
+    for p in $NVIDIA_580XX_DKMS; do
+        if pkg_installed "$p"; then
+            printf '%s\n' "$p"
+        fi
+    done
+}
+
+nvidia_kernels_with_precompiled() {
+    # Installed kernels that get precompiled open modules (nvidia-open,
+    # nvidia-open-lts), comma separated, or "none of your kernels".
+    local k out=""
+    for k in $(pkg_kernels); do
+        case "$k" in
+            linux|linux-lts) out="$out, $k" ;;
+        esac
+    done
+    out=${out#, }
+    printf '%s' "${out:-none of your kernels}"
+}
+
+nvidia_kernels_without_precompiled() {
+    # nvidia_kernels_without_precompiled <precompiled-for kernels...>:
+    # installed Arch kernels not in the list, space separated.
+    local k out=""
+    for k in $(pkg_kernels); do
+        case " $* " in
+            *" $k "*) ;;
+            *) out="$out $k" ;;
+        esac
+    done
+    printf '%s' "${out# }"
+}
 
 nvidia_generation() {
     # nvidia_generation <pci device id, e.g. 0x2489>: approximate generation
@@ -30,7 +85,9 @@ nvidia_generation() {
 }
 
 detect_gpu() {
-    local area=gpu d class vendor device count=0 laptop=0 chassis k flavour kernels
+    local area=gpu d class vendor device count=0 laptop=0 chassis k flavour dkms580
+
+    GPU_KERNELS_WITHOUT_NVIDIA=""
 
     for d in "$(sysfile /sys/bus/pci/devices)"/*; do
         if [ ! -f "$d/class" ]; then
@@ -80,7 +137,7 @@ detect_gpu() {
     case "$GPU_NVIDIA_GEN" in
         turing+)
             add_finding ok "$area" nvidia.turing "$GPU_NVIDIA_NAME, Turing or newer (open modules)"
-            GPU_EAC_MODULE=linux-cachyos-eac-nvidia-open ;;
+            GPU_EAC_MODULE=$NVIDIA_OPEN_EAC_MODULE ;;
         maxwell-volta)
             add_finding warn "$area" nvidia.legacy "$GPU_NVIDIA_NAME, Maxwell to Volta (580xx branch)" \
                 "Needs linux-cachyos-eac-nvidia-580xx; this path is not tested yet."
@@ -91,7 +148,7 @@ detect_gpu() {
     esac
 
     flavour=""
-    for k in nvidia-open-dkms nvidia-open nvidia-open-lts nvidia-580xx-dkms nvidia-dkms nvidia nvidia-lts; do
+    for k in nvidia-open-dkms nvidia-open nvidia-open-lts nvidia-580xx-dkms nvidia-580xx-open-dkms nvidia-dkms nvidia nvidia-lts; do
         if pkg_installed "$k"; then
             flavour="$flavour $k"
         fi
@@ -100,36 +157,38 @@ detect_gpu() {
 
     case " $flavour " in
         *" nvidia-open-dkms "*)
-            kernels=$(pkg_kernels | tr '\n' ' ')
             add_finding change "$area" nvidia.dkms "nvidia-open-dkms conflicts with the EAC NVIDIA module (NVIDIA-MODULE)" \
-                "setup replaces it in the same transaction with precompiled modules for: ${kernels% }"
-            for k in $(pkg_kernels); do
-                case "$k" in
-                    linux|linux-lts) ;;
-                    *) add_finding warn "$area" "nvidia.no-precompiled.$k" \
-                        "No precompiled NVIDIA module for $k; it would boot without the NVIDIA driver" ;;
-                esac
-            done ;;
+                "setup replaces it in the same transaction with precompiled modules for: $(nvidia_kernels_with_precompiled)"
+            GPU_KERNELS_WITHOUT_NVIDIA=$(nvidia_kernels_without_precompiled linux linux-lts) ;;
         *" nvidia-open "*|*" nvidia-open-lts "*)
             add_finding ok "$area" nvidia.precompiled "Precompiled open NVIDIA modules ($flavour)" ;;
-        *" nvidia-580xx-dkms "*)
+        *" nvidia-580xx-dkms "*|*" nvidia-580xx-open-dkms "*)
+            dkms580=$(nvidia_580xx_dkms_pkgs | tr '\n' ' ')
+            dkms580=${dkms580% }
             if [ "$GPU_EAC_MODULE" = "$NVIDIA_580XX_EAC_MODULE" ]; then
                 # Neither Arch nor [cachyos] has a precompiled 580xx module
                 # for linux, linux-lts and the other Arch kernels.
-                add_finding change "$area" nvidia.580xx-dkms "nvidia-580xx-dkms conflicts with the EAC NVIDIA module (NVIDIA-MODULE)" \
+                add_finding change "$area" nvidia.580xx-dkms "$dkms580 conflicts with the EAC NVIDIA module (NVIDIA-MODULE)" \
                     "setup replaces it with $NVIDIA_580XX_EAC_MODULE in the same transaction"
-                for k in $(pkg_kernels); do
-                    add_finding warn "$area" "nvidia.no-precompiled.$k" \
-                        "No precompiled NVIDIA 580xx module for $k; it would boot without the NVIDIA driver"
-                done
+                GPU_KERNELS_WITHOUT_NVIDIA=$(nvidia_kernels_without_precompiled)
+            elif [ "$GPU_EAC_MODULE" = "$NVIDIA_OPEN_EAC_MODULE" ]; then
+                # Turing and newer: the EAC module for them is built for the
+                # current branch, not for 580xx.
+                add_finding change "$area" nvidia.580xx-dkms "$dkms580 conflicts with the EAC NVIDIA module (NVIDIA-MODULE)" \
+                    "setup replaces it and the 580xx user-space packages in the same transaction with the current driver ($NVIDIA_OPEN_EAC_MODULE, nvidia-utils) and precompiled modules for: $(nvidia_kernels_with_precompiled)"
+                GPU_KERNELS_WITHOUT_NVIDIA=$(nvidia_kernels_without_precompiled linux linux-lts)
             else
-                add_finding warn "$area" nvidia.580xx-dkms "nvidia-580xx-dkms installed" \
-                    "Untested with linux-cachyos-eac-nvidia-580xx."
+                add_finding warn "$area" nvidia.580xx-dkms "$dkms580 installed" \
+                    "Untested with this GPU; no signed NVIDIA module exists for it."
             fi ;;
         *" nvidia-dkms "*|*" nvidia "*|*" nvidia-lts "*)
             if [ "$GPU_NVIDIA_GEN" = turing+ ]; then
                 add_finding change "$area" nvidia.closed "Proprietary (closed) NVIDIA modules ($flavour)" \
                     "setup switches to the open modules, which the EAC NVIDIA module requires."
+                case " $flavour " in
+                    *" nvidia-dkms "*)
+                        GPU_KERNELS_WITHOUT_NVIDIA=$(nvidia_kernels_without_precompiled linux linux-lts) ;;
+                esac
             else
                 add_finding warn "$area" nvidia.closed-legacy "NVIDIA driver flavour $flavour" \
                     "Untested combination."
@@ -138,4 +197,10 @@ detect_gpu() {
             add_finding warn "$area" nvidia.nouveau "No NVIDIA driver package installed (nouveau)" \
                 "The EAC boot would use nouveau too." ;;
     esac
+
+    if [ -n "$GPU_KERNELS_WITHOUT_NVIDIA" ]; then
+        add_finding consent "$area" nvidia.kernels-without-nvidia \
+            "These kernels lose their NVIDIA driver (no precompiled module after the replacement): ${GPU_KERNELS_WITHOUT_NVIDIA// /, }" \
+            "setup asks for your consent before changing anything; without a terminal it stops unless you pass $NVIDIA_ACCEPT_FLAG"
+    fi
 }
