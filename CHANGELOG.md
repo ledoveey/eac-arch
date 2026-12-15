@@ -22,6 +22,16 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - ZFSBootMenu is recognized as a boot loader (refused), and with root on ZFS but no
   mounted ESP, `check` explains what eac-arch can and cannot do there instead of asking
   for root to identify the boot loader.
+- check said `linux-cachyos-eac-r8125` would be installed with the EAC kernel when
+  `/var/lib/dkms/r8125` existed, but setup and update never installed it, so a Realtek
+  RTL8125 relying on the out-of-tree `r8125` driver could leave the EAC boot without wired
+  network. r8125 now counts as in use when an r8125 package is installed (`r8125`,
+  `r8125-dkms`, `linux-*-r8125`), `/var/lib/dkms/r8125` exists or the `r8125` module is
+  loaded. An RTL8125 driven by the in-kernel `r8169` needs nothing and is only noted.
+- setup and update install `linux-cachyos-eac-r8125` whenever r8125 is in use, and stop
+  before installing anything (exit code 21) when `[cachyos]` lacks it. `check` reports the
+  same as a blocker. The setup plan shows an r8125 notice with the signals that fired, the
+  module package and a warning that networking may be lost without it.
 
 ## [0.1.1] - 2026-12-07
 

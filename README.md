@@ -55,8 +55,9 @@ sudo bin/eac-arch setup         # asks once, then runs; run it again after each 
    unsupported, then: backups to `/var/lib/eac-arch/backup/`, `[cachyos]` in
    `/etc/eac-arch/pacman.conf`, the CachyOS key, a version-pin check against a private
    copy of the package databases (exit code `21` if the EAC packages and the Arch packages
-   do not fit yet, saying whether Arch or CachyOS is behind; `/var/lib/pacman/sync` stays
-   untouched until the pins fit), the ESP moved
+   do not fit yet, saying whether Arch or CachyOS is behind, or if a module this machine
+   needs, `linux-cachyos-eac-zfs` or `linux-cachyos-eac-r8125`, is missing from
+   `[cachyos]`; `/var/lib/pacman/sync` stays untouched until the pins fit), the ESP moved
    to `/boot` if needed, the EAC packages in one full-upgrade transaction, the
    CachyOS-signed systemd-boot, the `CachyOS (EAC)` entry (`loader/entries/cachyos-eac.conf`,
    same options as the CachyOS wiki), entries for your normal kernels, a static
@@ -164,7 +165,8 @@ Afterwards:
 
 - `sudo eac-arch update` updates Arch **and** the EAC packages in a single pacman
   transaction. The EAC packages pin exact `nvidia-utils` and `systemd` versions; if Arch is
-  ahead of CachyOS, it tells you to **wait** (exit code `21`) and changes nothing. The pins
+  ahead of CachyOS, it tells you to **wait** (exit code `21`) and changes nothing; the same
+  happens when ZFS or r8125 is in use and `[cachyos]` lacks the signed module. The pins
   are checked against databases synced into a private path
   (`/var/lib/eac-arch/checkdb`, like `checkupdates`), so a refused update never leaves
   `/var/lib/pacman/sync` half updated. It never forces. A new signed systemd-boot is
@@ -207,6 +209,11 @@ It never signs the EAC kernel or the CachyOS boot loader with your own keys, nev
   `linux-cachyos-eac-zfs` with the EAC kernel, and stops before installing anything if
   `[cachyos]` does not provide it (or it pins another `zfs-utils` than the installed one).
   ZFSBootMenu, or running with the ESP unmounted, is reported by `check` but refused by setup.
+- **r8125** (the out-of-tree Realtek RTL8125 driver) is detected from an installed r8125
+  package (`r8125`, `r8125-dkms`, `linux-*-r8125`), its DKMS tree or the loaded `r8125`
+  module. setup and update then always install the signed `linux-cachyos-eac-r8125`, and
+  stop before installing anything if `[cachyos]` does not provide it: without it the EAC
+  boot may have no wired network. An RTL8125 driven by the in-kernel `r8169` needs nothing.
 - **NVIDIA**: `nvidia-open-dkms` has to be replaced by a precompiled module
   (`nvidia-open` / `nvidia-open-lts`). Pre-Turing cards need the 580xx branch.
 - Only systemd-boot is used for the EAC boot, with the ESP mounted at `/boot`. A separate
